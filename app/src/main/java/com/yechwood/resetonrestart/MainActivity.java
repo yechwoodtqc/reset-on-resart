@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         root.addView(restartReset, new LinearLayout.LayoutParams(-1, -2));
 
         TextView note = new TextView(this);
-        note.setText("\\nImportant: Factory reset permanently erases user data.\\n\\nOn Android 6, the app requests the reset immediately when Android sends BOOT_COMPLETED. Device Administrator does not permit an earlier startup callback. You must restart the phone yourself.");
+        note.setText("\nImportant: Factory reset permanently erases user data.\n\nOn Android 6, the app requests the reset immediately when Android sends BOOT_COMPLETED. Device Administrator does not permit an earlier startup callback. You must restart the phone yourself.");
         note.setTextSize(15);
         note.setPadding(0, 24, 0, 0);
         note.setFocusable(false);
