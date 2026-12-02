@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         root.addView(restartReset, new LinearLayout.LayoutParams(-1, -2));
 
         TextView note = new TextView(this);
-        note.setText("\\nImportant: Factory reset permanently erases user data.\\n\\nWhen you choose \\"RESTART, THEN RESET\\", the reset is armed. The next time this phone restarts, this app will automatically attempt the factory reset. You must restart the phone yourself using its normal power/restart controls.");
+        note.setText("\nImportant: Factory reset permanently erases user data.\n\nWhen you choose \"RESTART, THEN RESET\", the reset is armed. The next time this phone restarts, this app will automatically attempt the factory reset. You must restart the phone yourself using its normal power/restart controls.");
         note.setTextSize(15);
         note.setPadding(0, 24, 0, 0);
         root.addView(note, new LinearLayout.LayoutParams(-1, -2));
