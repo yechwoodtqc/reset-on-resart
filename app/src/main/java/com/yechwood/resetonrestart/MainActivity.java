@@ -4,21 +4,21 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_ADMIN = 100;
+    private static final String TAG = "ResetOnRestart";
     private DevicePolicyManager dpm;
     private ComponentName admin;
 
@@ -32,16 +32,6 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (dpm != null && admin != null) buildUi();
-    }
-
-    private SharedPreferences resetPreferences() {
-        // API 23 uses normal credential-protected preferences.
-        // Device-protected storage only exists from API 24 onward.
-        Context storageContext = this;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            storageContext = getApplicationContext().createDeviceProtectedStorageContext();
-        }
-        return storageContext.getSharedPreferences(BootReceiver.PREFS, MODE_PRIVATE);
     }
 
     private void makeDpadFocusable(Button button) {
@@ -96,7 +86,7 @@ public class MainActivity extends Activity {
         root.addView(restartReset, new LinearLayout.LayoutParams(-1, -2));
 
         TextView note = new TextView(this);
-        note.setText("\nImportant: Factory reset permanently erases user data.\n\nOn Android 6, the app requests the reset immediately when Android sends BOOT_COMPLETED. Device Administrator does not permit an earlier startup callback. You must restart the phone yourself.");
+        note.setText("\nExchange-style option: sends Android's DevicePolicyManager wipe request immediately. Android performs the erase during the reboot it initiates; this app does not wait for BOOT_COMPLETED. The Exchange-style option also requests erasure of shared/external storage.");
         note.setTextSize(15);
         note.setPadding(0, 24, 0, 0);
         note.setFocusable(false);
@@ -119,28 +109,37 @@ public class MainActivity extends Activity {
         if (!isAdmin()) { requestAdmin(); return; }
         new AlertDialog.Builder(this)
             .setTitle("Factory reset?")
-            .setMessage("This will permanently erase the phone's user data. This cannot be undone.")
+            .setMessage("This will permanently erase the phone's internal user data. This cannot be undone.")
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("RESET NOW", (d,w) -> dpm.wipeData(0))
+            .setPositiveButton("RESET NOW", (d,w) -> requestWipe(0))
             .show();
     }
 
     private void confirmRestartReset() {
         if (!isAdmin()) { requestAdmin(); return; }
         new AlertDialog.Builder(this)
-            .setTitle("Restart, then reset?")
-            .setMessage("ARM RESET saves a one-time request. After you restart the phone, Android 6 sends BOOT_COMPLETED and this app immediately asks Android to factory-reset the device. You must restart the phone yourself. All user data will be erased.")
+            .setTitle("Exchange-style reset?")
+            .setMessage("This uses the same Android DevicePolicyManager wipe call used by Android Exchange remote wipe. Android is asked to erase the phone during the reboot it initiates. Shared/external storage is included. This permanently erases data and cannot be undone.")
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("ARM RESET", (d,w) -> {
-                boolean saved = resetPreferences().edit()
-                        .putBoolean(BootReceiver.PENDING, true).commit();
-                new AlertDialog.Builder(this)
-                    .setTitle(saved ? "Reset armed" : "Could not arm reset")
-                    .setMessage(saved
-                        ? "The reset is armed. Restart the phone using its normal power controls."
-                        : "The reset request could not be saved. Please try again.")
-                    .setPositiveButton("OK", null)
-                    .show();
-            }).show();
+            .setPositiveButton("WIPE ON RESTART", (d,w) ->
+                    requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE))
+            .show();
+    }
+
+    private void requestWipe(int flags) {
+        if (!isAdmin()) {
+            Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            // Exchange's Android SecurityPolicy.remoteWipe() uses this same API and flag.
+            // Android's device-policy service schedules the erase for the reboot it initiates.
+            dpm.wipeData(flags);
+            Log.i(TAG, "DevicePolicyManager.wipeData requested; flags=" + flags);
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Android rejected the factory-reset request.", e);
+            Toast.makeText(this, "Android rejected the reset request: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 }
