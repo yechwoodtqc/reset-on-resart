@@ -6,9 +6,13 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.util.Log;
 
+/**
+ * Android 6 compatible, deliberately minimal boot handler.
+ * Device Administrator does not grant an earlier boot hook: BOOT_COMPLETED
+ * is the earliest public broadcast available to this app on API 23.
+ */
 public class BootReceiver extends BroadcastReceiver {
     static final String PREFS = "reset_state";
     static final String PENDING = "pending_reset";
@@ -16,38 +20,15 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null || intent.getAction() == null) return;
-
-        final boolean lockedBoot =
-                "android.intent.action.LOCKED_BOOT_COMPLETED".equals(intent.getAction());
-
-        if (lockedBoot && Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
-        if (!lockedBoot && !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
-
-        // On Android 7+, device-protected storage is available before the first unlock.
-        // Android 6 continues to use normal app storage and BOOT_COMPLETED.
-        Context storageContext = context;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            storageContext = context.createDeviceProtectedStorageContext();
+        if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            return;
         }
 
         SharedPreferences prefs =
-                storageContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        boolean pending = prefs.getBoolean(PENDING, false);
-
-        // Compatibility with reset requests armed by older app versions, which used
-        // credential-protected preferences. This fallback is only accessed after unlock.
-        if (!pending && !lockedBoot) {
-            Context credentialContext = context;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                credentialContext = context.createCredentialProtectedStorageContext();
-            }
-            SharedPreferences legacy =
-                    credentialContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            pending = legacy.getBoolean(PENDING, false);
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(PENDING, false)) {
+            return;
         }
-
-        if (!pending) return;
 
         DevicePolicyManager dpm =
                 (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
@@ -55,24 +36,22 @@ public class BootReceiver extends BroadcastReceiver {
                 new ComponentName(context, ResetDeviceAdminReceiver.class);
 
         if (dpm == null || !dpm.isAdminActive(admin)) {
-            Log.e(TAG, "Pending reset retained: Device Administrator is not active.");
+            Log.e(TAG, "Reset remains armed, but Device Administrator is not active.");
+            return;
+        }
+
+        // Persist the one-shot state before invoking the system reset operation.
+        // commit() is intentional: the process may be terminated immediately by wipeData().
+        if (!prefs.edit().putBoolean(PENDING, false).commit()) {
+            Log.e(TAG, "Could not persist one-shot reset state; not issuing wipe request.");
             return;
         }
 
         try {
-            // Clear synchronously immediately before requesting the reset, preventing
-            // a second BOOT_COMPLETED delivery from issuing a duplicate wipe request.
-            prefs.edit().putBoolean(PENDING, false).commit();
-            if (!lockedBoot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                context.createCredentialProtectedStorageContext()
-                        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        .edit().putBoolean(PENDING, false).commit();
-            }
             dpm.wipeData(0);
         } catch (RuntimeException e) {
-            // Preserve the request so the normal BOOT_COMPLETED event can retry.
             prefs.edit().putBoolean(PENDING, true).commit();
-            Log.e(TAG, "Factory reset request failed; pending request retained.", e);
+            Log.e(TAG, "Android rejected the factory-reset request.", e);
         }
     }
 }
