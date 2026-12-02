@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.Button;
@@ -27,6 +30,14 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (dpm != null && admin != null) buildUi();
+    }
+
+    private SharedPreferences resetPreferences() {
+        Context storageContext = this;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            storageContext = getApplicationContext().createDeviceProtectedStorageContext();
+        }
+        return storageContext.getSharedPreferences(BootReceiver.PREFS, MODE_PRIVATE);
     }
 
     private void buildUi() {
@@ -68,7 +79,7 @@ public class MainActivity extends Activity {
         root.addView(restartReset, new LinearLayout.LayoutParams(-1, -2));
 
         TextView note = new TextView(this);
-        note.setText("\nImportant: Factory reset permanently erases user data.\n\nWhen you choose \"RESTART, THEN RESET\", the reset is armed. The next time this phone restarts, this app will automatically attempt the factory reset. You must restart the phone yourself using its normal power/restart controls.");
+        note.setText("\\nImportant: Factory reset permanently erases user data.\\n\\nWhen you choose \\"RESTART, THEN RESET\\", the reset is armed. The next time this phone restarts, this app will automatically attempt the factory reset. You must restart the phone yourself using its normal power/restart controls.");
         note.setTextSize(15);
         note.setPadding(0, 24, 0, 0);
         root.addView(note, new LinearLayout.LayoutParams(-1, -2));
@@ -100,14 +111,13 @@ public class MainActivity extends Activity {
         if (!isAdmin()) { requestAdmin(); return; }
         new AlertDialog.Builder(this)
             .setTitle("Restart, then reset?")
-            .setMessage("When you press ARM RESET, the reset will be armed. The next time this phone restarts, this app will automatically attempt to factory-reset the phone. You must restart the phone yourself using its normal power/restart controls. The factory reset will erase the phone's user data.")
+            .setMessage("When you press ARM RESET, the reset will be armed. On Android 7 and newer, this app will request the reset as soon as Android reports that the device has started, before the first unlock when supported. On Android 6, Android only provides the later boot-completed event. You must restart the phone yourself. The factory reset will erase the phone's user data.")
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("ARM RESET", (d,w) -> {
-                getSharedPreferences(BootReceiver.PREFS, MODE_PRIVATE)
-                    .edit().putBoolean(BootReceiver.PENDING, true).apply();
+                resetPreferences().edit().putBoolean(BootReceiver.PENDING, true).commit();
                 new AlertDialog.Builder(this)
                     .setTitle("Reset armed")
-                    .setMessage("The reset is armed. The next time this phone restarts, this app will attempt the factory reset automatically. Restart the phone now using its normal power/restart controls.")
+                    .setMessage("The reset is armed. Restart the phone using its normal power/restart controls. This app will request the factory reset at the earliest boot event supported by Android.")
                     .setPositiveButton("OK", null)
                     .show();
             }).show();
