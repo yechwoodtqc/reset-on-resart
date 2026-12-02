@@ -38,8 +38,12 @@ public class BootReceiver extends BroadcastReceiver {
         // Compatibility with reset requests armed by older app versions, which used
         // credential-protected preferences. This fallback is only accessed after unlock.
         if (!pending && !lockedBoot) {
+            Context credentialContext = context;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                credentialContext = context.createCredentialProtectedStorageContext();
+            }
             SharedPreferences legacy =
-                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                    credentialContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             pending = legacy.getBoolean(PENDING, false);
         }
 
@@ -60,7 +64,8 @@ public class BootReceiver extends BroadcastReceiver {
             // a second BOOT_COMPLETED delivery from issuing a duplicate wipe request.
             prefs.edit().putBoolean(PENDING, false).commit();
             if (!lockedBoot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                context.createCredentialProtectedStorageContext()
+                        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                         .edit().putBoolean(PENDING, false).commit();
             }
             dpm.wipeData(0);
