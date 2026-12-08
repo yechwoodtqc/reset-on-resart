@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Build;
+import android.content.SharedPreferences;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -21,6 +23,8 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private DevicePolicyManager dpm;
     private ComponentName admin;
+    private static final String PREFS = "reset_diagnostics";
+    private static final String LAST_LOG = "last_log";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -92,6 +96,12 @@ public class MainActivity extends Activity {
         note.setFocusable(false);
         root.addView(note, new LinearLayout.LayoutParams(-1, -2));
 
+        Button diagnostics = new Button(this);
+        diagnostics.setText("VIEW RESET DIAGNOSTICS");
+        makeDpadFocusable(diagnostics);
+        diagnostics.setOnClickListener(v -> showDiagnostics());
+        root.addView(diagnostics, new LinearLayout.LayoutParams(-1, -2));
+
         setContentView(root);
     }
 
@@ -126,20 +136,64 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private void saveDiagnostic(String message) {
+        String entry = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date())
+                + "\\n" + message;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_LOG, entry).apply();
+        Log.i(TAG, message);
+    }
+
+    private void showDiagnostics() {
+        String last = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(LAST_LOG, "No reset request has been recorded yet.");
+        String report = "RESET REQUEST DIAGNOSTICS\\n"
+                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n"
+                + "Android API: " + Build.VERSION.SDK_INT + "\\n"
+                + "Package: " + getPackageName() + "\\n"
+                + "Device admin active: " + isAdmin() + "\\n\\n"
+                + "Last recorded event:\\n" + last + "\\n\\n"
+                + "This report contains this app's own observations only. Android 6 does not let an ordinary app read the full system log without privileged READ_LOGS access.";
+        TextView text = new TextView(this);
+        text.setText(report);
+        text.setTextSize(16);
+        text.setPadding(24, 20, 24, 20);
+        text.setTextIsSelectable(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Reset diagnostics")
+                .setView(text)
+                .setPositiveButton("CLOSE", null)
+                .setNeutralButton("COPY", (dialog, which) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Reset diagnostics", report));
+                        Toast.makeText(this, "Diagnostics copied.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
     private void requestWipe(int flags) {
         if (!isAdmin()) {
             Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
             return;
         }
+        String start = "Calling DevicePolicyManager.wipeData(flags=" + flags + "). "
+                + "Admin active=" + isAdmin() + ".";
+        saveDiagnostic(start);
         try {
-            // Exchange's Android SecurityPolicy.remoteWipe() uses this same API and flag.
-            // Android's device-policy service schedules the erase for the reboot it initiates.
             dpm.wipeData(flags);
-            Log.i(TAG, "DevicePolicyManager.wipeData requested; flags=" + flags);
-        } catch (RuntimeException e) {
-            Log.e(TAG, "Android rejected the factory-reset request.", e);
-            Toast.makeText(this, "Android rejected the reset request: " + e.getMessage(),
+            saveDiagnostic("wipeData() returned normally. This app received no exception; "
+                    + "Android does not provide this app a completion callback confirming that "
+                    + "the device actually rebooted or erased.");
+            Toast.makeText(this, "Reset request call returned. See VIEW RESET DIAGNOSTICS.",
                     Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            String error = "wipeData() threw " + e.getClass().getName() + ": " + e.getMessage();
+            saveDiagnostic(error);
+            Log.e(TAG, error, e);
+            Toast.makeText(this, "Reset request failed: " + e.getClass().getSimpleName()
+                    + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 }
