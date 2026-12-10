@@ -43,9 +43,11 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (dpm != null && admin != null) buildUi();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ADMIN) {
+            buildUi();
+        }
     }
 
     private boolean isAdmin() {
@@ -127,12 +129,12 @@ public class MainActivity extends Activity {
         reset.setOnClickListener(v -> confirmImmediateReset());
         addButton(root, reset, focusOrder);
 
-        Button restartReset = makeButton("RESTART, THEN RESET");
-        restartReset.setOnClickListener(v -> confirmRestartReset());
-        addButton(root, restartReset, focusOrder);
+        Button externalReset = makeButton("RESET + ERASE ADOPTED STORAGE");
+        externalReset.setOnClickListener(v -> confirmWipeWithExternalStorage());
+        addButton(root, externalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("Both reset options call Android's DevicePolicyManager wipe API immediately. The second option also requests external/shared-storage erasure. A normal return from that API is not proof that Android accepted or completed the wipe.");
+        note.setText("Both options request a device wipe immediately. The second also asks Android to erase adopted external storage (such as an adopted SD card); it does not schedule a reset for the next restart. Android does not provide this app with a reliable success callback.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -204,16 +206,16 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void confirmRestartReset() {
+    private void confirmWipeWithExternalStorage() {
         if (!isAdmin()) {
             requestAdmin();
             return;
         }
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Exchange-style reset?")
-                .setMessage("This calls Android's device-policy wipe API with the external-storage flag. Android is asked to erase data during the reboot it initiates. This cannot be undone.")
+                .setTitle("Erase device and adopted storage?")
+                .setMessage("This immediately requests a factory reset and also asks Android to erase adopted external storage, such as an adopted SD card. This cannot be undone.")
                 .setNegativeButton("CANCEL", null)
-                .setPositiveButton("WIPE ON RESTART", (d, w) ->
+                .setPositiveButton("RESET + ERASE STORAGE", (d, w) ->
                         requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE))
                 .create();
         dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
