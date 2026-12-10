@@ -30,7 +30,6 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
-    private static final String WIPE_ON_NEXT_BOOT = "wipe_on_next_boot";
 
     private DevicePolicyManager dpm;
     private ComponentName admin;
@@ -83,7 +82,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         boolean active = isAdmin();
-        boolean wipeArmed = isWipeArmed();
+        boolean wipeRequestSent = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("exchange_style_request_sent", false);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setFocusable(false);
@@ -108,7 +107,9 @@ public class MainActivity extends Activity {
 
         TextView status = new TextView(this);
         status.setText((active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE")
-                + (wipeArmed ? "\nRESET ARMED: WILL WIPE ON NEXT RESTART" : "\nRESET NOT ARMED"));
+                + (wipeRequestSent
+                ? "\nEXCHANGE-STYLE WIPE REQUEST: SUBMITTED (SYSTEM STATUS UNCONFIRMED)"
+                : "\nEXCHANGE-STYLE WIPE REQUEST: NOT SUBMITTED"));
         status.setTextSize(16);
         status.setTextColor(active ? Color.rgb(30, 110, 55) : Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
@@ -128,23 +129,16 @@ public class MainActivity extends Activity {
             addButton(root, revoke, focusOrder);
         }
 
-        Button arm = makeButton(wipeArmed ? "CANCEL NEXT-RESTART RESET" : "ARM RESET ON NEXT RESTART");
-        arm.setOnClickListener(v -> {
-            if (isWipeArmed()) confirmCancelScheduledWipe();
-            else confirmArmScheduledWipe();
-        });
-        addButton(root, arm, focusOrder);
-
-        Button reset = makeButton("RESET DEVICE NOW");
-        reset.setOnClickListener(v -> confirmImmediateReset());
-        addButton(root, reset, focusOrder);
+        Button exchangeWipe = makeButton("SEND EXCHANGE-STYLE WIPE REQUEST");
+        exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
+        addButton(root, exchangeWipe, focusOrder);
 
         Button externalReset = makeButton("RESET + ERASE ADOPTED STORAGE");
         externalReset.setOnClickListener(v -> confirmWipeWithExternalStorage());
         addButton(root, externalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("When armed, the app visibly records a one-time reset request and performs it after the next normal reboot. You can cancel it here before restarting. The reset erases internal user data. The two buttons below request an immediate reset; the second also asks Android to erase adopted external storage. Android does not provide this app with a reliable success callback.");
+        note.setText("The Exchange-style button submits Android's Device Administrator wipe request immediately. Android writes a recovery wipe command and attempts to reboot into recovery. If another system component blocks that reboot, the recovery command may remain pending and run on a later restart. This app cannot verify whether the command was written, inspect the protected recovery command, or cancel it after submission. The request erases internal user data. The storage button also asks Android to erase adopted external storage.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -174,42 +168,19 @@ public class MainActivity extends Activity {
     }
 
 
-    private boolean isWipeArmed() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(WIPE_ON_NEXT_BOOT, false);
-    }
-
-    private void confirmArmScheduledWipe() {
+    private void confirmExchangeStyleWipe() {
         if (!isAdmin()) {
             requestAdmin();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Arm reset for next restart?")
-                .setMessage("This arms a one-time factory reset. The phone will erase its internal user data after its next normal restart. The app will show that the reset is armed, and you can cancel it here before restarting. This cannot be undone once Android begins the wipe.")
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Send Exchange-style wipe request?")
+                .setMessage("This sends Android's Device Administrator factory-reset request now. Android writes a recovery wipe command and attempts an immediate reboot. If the reboot is blocked by another system component, the command may remain pending and execute during a later restart. If the reboot is not blocked, the phone may erase immediately. Once submitted, this app cannot cancel or verify the protected recovery command. This permanently erases internal user data.")
                 .setNegativeButton("CANCEL", null)
-                .setPositiveButton("ARM RESET", (d, w) -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putBoolean(WIPE_ON_NEXT_BOOT, true).commit();
-                    saveDiagnostic("User explicitly armed a one-time factory reset for the next reboot.");
-                    buildUi();
-                    Toast.makeText(this, "Reset armed for the next restart. Open the app to cancel.", Toast.LENGTH_LONG).show();
-                })
-                .show();
-    }
-
-    private void confirmCancelScheduledWipe() {
-        new AlertDialog.Builder(this)
-                .setTitle("Cancel scheduled reset?")
-                .setMessage("The one-time reset request will be removed. The next restart will not trigger a wipe from this app.")
-                .setNegativeButton("KEEP ARMED", null)
-                .setPositiveButton("CANCEL RESET", (d, w) -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putBoolean(WIPE_ON_NEXT_BOOT, false).commit();
-                    saveDiagnostic("User canceled the one-time reset scheduled for next reboot.");
-                    buildUi();
-                    Toast.makeText(this, "Next-restart reset canceled.", Toast.LENGTH_LONG).show();
-                })
-                .show();
+                .setPositiveButton("SEND WIPE REQUEST", (d, w) -> requestWipe(0))
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.show();
     }
 
     private void requestAdmin() {
@@ -314,13 +285,17 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
             return;
         }
-        saveDiagnostic("Calling DevicePolicyManager.wipeData(flags=" + flags
-                + "); admin active=" + isAdmin() + ".");
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("exchange_style_request_sent", true).commit();
+        saveDiagnostic("Submitting DevicePolicyManager.wipeData(flags=" + flags
+                + "). Android should write its recovery command before attempting the recovery reboot; this app cannot verify the protected command.");
         try {
             dpm.wipeData(flags);
-            saveDiagnostic("wipeData() returned to this app. This is NOT confirmation that Android accepted or completed the reset.");
-            Toast.makeText(this, "Wipe API returned. This does not confirm a reset was accepted.", Toast.LENGTH_LONG).show();
+            saveDiagnostic("wipeData() returned. Android may have accepted the recovery request even if the recovery reboot was blocked; request status remains unverified.");
+            Toast.makeText(this, "Wipe request submitted. Android's acceptance and pending status cannot be verified here.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("exchange_style_request_sent", false).commit();
             String error = "wipeData() threw " + e.getClass().getName() + ": " + e.getMessage();
             saveDiagnostic(error);
             Log.e(TAG, error, e);
