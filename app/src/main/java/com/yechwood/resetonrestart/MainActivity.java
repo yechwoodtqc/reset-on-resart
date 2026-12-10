@@ -144,12 +144,14 @@ public class MainActivity extends Activity {
         addButton(root, diagnostics, focusOrder);
 
         // Explicit sequential D-pad order; ScrollView automatically brings focused items into view.
+        for (Button button : focusOrder) {
+            if (button.getId() == View.NO_ID) button.setId(View.generateViewId());
+        }
         for (int i = 0; i < focusOrder.size(); i++) {
             Button current = focusOrder.get(i);
             if (i > 0) current.setNextFocusUpId(focusOrder.get(i - 1).getId());
             if (i + 1 < focusOrder.size()) current.setNextFocusDownId(focusOrder.get(i + 1).getId());
             else current.setNextFocusDownId(current.getId());
-            if (current.getId() == View.NO_ID) current.setId(View.generateViewId());
         }
 
         setContentView(scroll);
