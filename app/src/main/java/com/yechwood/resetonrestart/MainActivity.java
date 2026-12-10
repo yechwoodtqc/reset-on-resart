@@ -3,174 +3,257 @@ package com.yechwood.resetonrestart;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
-import android.os.Bundle;
 import android.os.Build;
-import android.content.SharedPreferences;
+import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_ADMIN = 100;
     private static final String TAG = "ResetOnRestart";
-    private DevicePolicyManager dpm;
-    private ComponentName admin;
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
 
-    @Override protected void onCreate(Bundle state) {
+    private DevicePolicyManager dpm;
+    private ComponentName admin;
+
+    @Override
+    protected void onCreate(Bundle state) {
         super.onCreate(state);
-        dpm = (DevicePolicyManager)getSystemService(DEVICE_POLICY_SERVICE);
+        dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         admin = new ComponentName(this, ResetDeviceAdminReceiver.class);
         buildUi();
     }
 
-    @Override protected void onResume() {
+    @Override
+    protected void onResume() {
         super.onResume();
         if (dpm != null && admin != null) buildUi();
     }
 
-    private void makeDpadFocusable(Button button) {
+    private boolean isAdmin() {
+        return dpm != null && dpm.isAdminActive(admin);
+    }
+
+    private Button makeButton(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(17);
+        button.setTextColor(Color.BLACK);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(56));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
         button.setFocusable(true);
         button.setFocusableInTouchMode(true);
-        button.setVisibility(View.VISIBLE);
+        button.setBackgroundResource(R.drawable.dpad_button);
+        return button;
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void addButton(LinearLayout parent, Button button, List<Button> focusOrder) {
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        parent.addView(button, params);
+        focusOrder.add(button);
     }
 
     private void buildUi() {
+        boolean active = isAdmin();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setFocusable(false);
+        scroll.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(32, 36, 32, 36);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(18), dp(18), dp(18), dp(22));
         root.setFocusable(false);
         root.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(this);
         title.setText("Reset on Restart");
-        title.setTextSize(28);
+        title.setTextSize(25);
         title.setTextColor(Color.BLACK);
         title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, dp(10));
         title.setFocusable(false);
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         TextView status = new TextView(this);
-        status.setText(isAdmin() ? "Device admin: ACTIVE" : "Device admin: NOT ACTIVE");
-        status.setTextSize(18);
+        status.setText(active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE");
+        status.setTextSize(16);
+        status.setTextColor(active ? Color.rgb(30, 110, 55) : Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(0, 24, 0, 24);
+        status.setPadding(0, dp(4), 0, dp(14));
         status.setFocusable(false);
         root.addView(status, new LinearLayout.LayoutParams(-1, -2));
 
-        Button adminButton = new Button(this);
-        adminButton.setText(isAdmin() ? "Device Admin Enabled" : "Enable Device Admin");
-        adminButton.setEnabled(!isAdmin());
-        makeDpadFocusable(adminButton);
-        adminButton.setOnClickListener(v -> requestAdmin());
-        root.addView(adminButton, new LinearLayout.LayoutParams(-1, -2));
+        List<Button> focusOrder = new ArrayList<>();
 
-        Button reset = new Button(this);
-        reset.setText("RESET DEVICE NOW");
-        reset.setTextSize(18);
-        makeDpadFocusable(reset);
+        if (!active) {
+            Button enable = makeButton("ENABLE DEVICE ADMIN");
+            enable.setOnClickListener(v -> requestAdmin());
+            addButton(root, enable, focusOrder);
+        } else {
+            Button revoke = makeButton("REVOKE DEVICE ADMIN");
+            revoke.setOnClickListener(v -> confirmRevokeAdmin());
+            addButton(root, revoke, focusOrder);
+        }
+
+        Button reset = makeButton("RESET DEVICE NOW");
         reset.setOnClickListener(v -> confirmImmediateReset());
-        root.addView(reset, new LinearLayout.LayoutParams(-1, -2));
+        addButton(root, reset, focusOrder);
 
-        Button restartReset = new Button(this);
-        restartReset.setText("RESTART, THEN RESET");
-        restartReset.setTextSize(18);
-        makeDpadFocusable(restartReset);
+        Button restartReset = makeButton("RESTART, THEN RESET");
         restartReset.setOnClickListener(v -> confirmRestartReset());
-        root.addView(restartReset, new LinearLayout.LayoutParams(-1, -2));
+        addButton(root, restartReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("\nExchange-style option: sends Android's DevicePolicyManager wipe request immediately. Android performs the erase during the reboot it initiates; this app does not wait for BOOT_COMPLETED. The Exchange-style option also requests erasure of shared/external storage.");
-        note.setTextSize(15);
-        note.setPadding(0, 24, 0, 0);
+        note.setText("Both reset options call Android's DevicePolicyManager wipe API immediately. The second option also requests external/shared-storage erasure. A normal return from that API is not proof that Android accepted or completed the wipe.");
+        note.setTextSize(14);
+        note.setTextColor(Color.DKGRAY);
+        note.setPadding(dp(2), dp(4), dp(2), dp(14));
         note.setFocusable(false);
         root.addView(note, new LinearLayout.LayoutParams(-1, -2));
 
-        Button diagnostics = new Button(this);
-        diagnostics.setText("VIEW RESET DIAGNOSTICS");
-        makeDpadFocusable(diagnostics);
+        Button diagnostics = makeButton("VIEW RESET DIAGNOSTICS");
         diagnostics.setOnClickListener(v -> showDiagnostics());
-        root.addView(diagnostics, new LinearLayout.LayoutParams(-1, -2));
+        addButton(root, diagnostics, focusOrder);
 
-        setContentView(root);
+        // Explicit sequential D-pad order; ScrollView automatically brings focused items into view.
+        for (int i = 0; i < focusOrder.size(); i++) {
+            Button current = focusOrder.get(i);
+            if (i > 0) current.setNextFocusUpId(focusOrder.get(i - 1).getId());
+            if (i + 1 < focusOrder.size()) current.setNextFocusDownId(focusOrder.get(i + 1).getId());
+            else current.setNextFocusDownId(current.getId());
+            if (current.getId() == View.NO_ID) current.setId(View.generateViewId());
+        }
+
+        setContentView(scroll);
+        if (!focusOrder.isEmpty()) {
+            Button first = focusOrder.get(0);
+            first.requestFocus();
+        }
     }
 
-    private boolean isAdmin() { return dpm != null && dpm.isAdminActive(admin); }
-
     private void requestAdmin() {
-        Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
-        i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
-        i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Reset on Restart needs Device Administrator permission so you can explicitly request a factory reset.");
-        startActivityForResult(i, REQUEST_ADMIN);
+        Intent intent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+        intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+        intent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Device Administrator is required to request a device reset.");
+        startActivityForResult(intent, REQUEST_ADMIN);
+    }
+
+    private void confirmRevokeAdmin() {
+        if (!isAdmin()) {
+            buildUi();
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Revoke device admin?")
+                .setMessage("This removes Reset on Restart's Device Administrator access. Reset requests from this app will no longer be available until admin is enabled again.")
+                .setNegativeButton("KEEP ADMIN", null)
+                .setPositiveButton("REVOKE ADMIN", (d, which) -> {
+                    dpm.removeActiveAdmin(admin);
+                    saveDiagnostic("User revoked this app's Device Administrator access.");
+                    buildUi();
+                    Toast.makeText(this, "Device Administrator revoked.", Toast.LENGTH_LONG).show();
+                })
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.show();
     }
 
     private void confirmImmediateReset() {
-        if (!isAdmin()) { requestAdmin(); return; }
-        new AlertDialog.Builder(this)
-            .setTitle("Factory reset?")
-            .setMessage("This will permanently erase the phone's internal user data. This cannot be undone.")
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("RESET NOW", (d,w) -> requestWipe(0))
-            .show();
+        if (!isAdmin()) {
+            requestAdmin();
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Factory reset?")
+                .setMessage("This permanently erases the phone's internal user data. This cannot be undone.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("RESET NOW", (d, w) -> requestWipe(0))
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.show();
     }
 
     private void confirmRestartReset() {
-        if (!isAdmin()) { requestAdmin(); return; }
-        new AlertDialog.Builder(this)
-            .setTitle("Exchange-style reset?")
-            .setMessage("This uses the same Android DevicePolicyManager wipe call used by Android Exchange remote wipe. Android is asked to erase the phone during the reboot it initiates. Shared/external storage is included. This permanently erases data and cannot be undone.")
-            .setNegativeButton("CANCEL", null)
-            .setPositiveButton("WIPE ON RESTART", (d,w) ->
-                    requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE))
-            .show();
+        if (!isAdmin()) {
+            requestAdmin();
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Exchange-style reset?")
+                .setMessage("This calls Android's device-policy wipe API with the external-storage flag. Android is asked to erase data during the reboot it initiates. This cannot be undone.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("WIPE ON RESTART", (d, w) ->
+                        requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE))
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+        dialog.show();
     }
 
     private void saveDiagnostic(String message) {
-        String entry = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date())
-                + "\\n" + message;
+        String entry = DateFormat.getDateTimeInstance().format(new Date()) + "\n" + message;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_LOG, entry).apply();
         Log.i(TAG, message);
     }
 
     private void showDiagnostics() {
         String last = getSharedPreferences(PREFS, MODE_PRIVATE)
-                .getString(LAST_LOG, "No reset request has been recorded yet.");
-        String report = "RESET REQUEST DIAGNOSTICS\\n"
-                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n"
-                + "Android API: " + Build.VERSION.SDK_INT + "\\n"
-                + "Package: " + getPackageName() + "\\n"
-                + "Device admin active: " + isAdmin() + "\\n\\n"
-                + "Last recorded event:\\n" + last + "\\n\\n"
-                + "This report contains this app's own observations only. Android 6 does not let an ordinary app read the full system log without privileged READ_LOGS access.";
+                .getString(LAST_LOG, "No event recorded yet.");
+        String report = "RESET REQUEST DIAGNOSTICS\n"
+                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
+                + "Android API: " + Build.VERSION.SDK_INT + "\n"
+                + "Package: " + getPackageName() + "\n"
+                + "Device admin active: " + isAdmin() + "\n\n"
+                + "Last recorded event:\n" + last + "\n\n"
+                + "Important: Android 6's public wipeData() implementation catches some system-service RemoteExceptions internally. Therefore, 'returned normally' is not proof the system accepted the request. This app cannot read privileged system logs.";
         TextView text = new TextView(this);
         text.setText(report);
-        text.setTextSize(16);
-        text.setPadding(24, 20, 24, 20);
+        text.setTextSize(15);
+        text.setPadding(dp(18), dp(16), dp(18), dp(16));
         text.setTextIsSelectable(true);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Reset diagnostics")
                 .setView(text)
                 .setPositiveButton("CLOSE", null)
-                .setNeutralButton("COPY", (dialog, which) -> {
-                    android.content.ClipboardManager clipboard =
-                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                .setNeutralButton("COPY", (d, which) -> {
+                    ClipboardManager clipboard =
+                            (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     if (clipboard != null) {
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Reset diagnostics", report));
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Reset diagnostics", report));
                         Toast.makeText(this, "Diagnostics copied.", Toast.LENGTH_SHORT).show();
                     }
                 })
-                .show();
+                .create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus());
+        dialog.show();
     }
 
     private void requestWipe(int flags) {
@@ -178,22 +261,17 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
             return;
         }
-        String start = "Calling DevicePolicyManager.wipeData(flags=" + flags + "). "
-                + "Admin active=" + isAdmin() + ".";
-        saveDiagnostic(start);
+        saveDiagnostic("Calling DevicePolicyManager.wipeData(flags=" + flags
+                + "); admin active=" + isAdmin() + ".");
         try {
             dpm.wipeData(flags);
-            saveDiagnostic("wipeData() returned normally. This app received no exception; "
-                    + "Android does not provide this app a completion callback confirming that "
-                    + "the device actually rebooted or erased.");
-            Toast.makeText(this, "Reset request call returned. See VIEW RESET DIAGNOSTICS.",
-                    Toast.LENGTH_LONG).show();
+            saveDiagnostic("wipeData() returned to this app. This is NOT confirmation that Android accepted or completed the reset.");
+            Toast.makeText(this, "Wipe API returned. This does not confirm a reset was accepted.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
             String error = "wipeData() threw " + e.getClass().getName() + ": " + e.getMessage();
             saveDiagnostic(error);
             Log.e(TAG, error, e);
-            Toast.makeText(this, "Reset request failed: " + e.getClass().getSimpleName()
-                    + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Reset call error: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
         }
     }
 }
