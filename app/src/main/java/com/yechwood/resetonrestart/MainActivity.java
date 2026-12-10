@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
+    private static final String WIPE_ON_NEXT_BOOT = "wipe_on_next_boot";
 
     private DevicePolicyManager dpm;
     private ComponentName admin;
@@ -82,6 +83,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         boolean active = isAdmin();
+        boolean wipeArmed = isWipeArmed();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setFocusable(false);
@@ -105,7 +107,8 @@ public class MainActivity extends Activity {
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
         TextView status = new TextView(this);
-        status.setText(active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE");
+        status.setText((active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE")
+                + (wipeArmed ? "\nRESET ARMED: WILL WIPE ON NEXT RESTART" : "\nRESET NOT ARMED"));
         status.setTextSize(16);
         status.setTextColor(active ? Color.rgb(30, 110, 55) : Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
@@ -125,6 +128,13 @@ public class MainActivity extends Activity {
             addButton(root, revoke, focusOrder);
         }
 
+        Button arm = makeButton(wipeArmed ? "CANCEL NEXT-RESTART RESET" : "ARM RESET ON NEXT RESTART");
+        arm.setOnClickListener(v -> {
+            if (isWipeArmed()) confirmCancelScheduledWipe();
+            else confirmArmScheduledWipe();
+        });
+        addButton(root, arm, focusOrder);
+
         Button reset = makeButton("RESET DEVICE NOW");
         reset.setOnClickListener(v -> confirmImmediateReset());
         addButton(root, reset, focusOrder);
@@ -134,7 +144,7 @@ public class MainActivity extends Activity {
         addButton(root, externalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("Both options request a device wipe immediately. The second also asks Android to erase adopted external storage (such as an adopted SD card); it does not schedule a reset for the next restart. Android does not provide this app with a reliable success callback.");
+        note.setText("When armed, the app visibly records a one-time reset request and performs it after the next normal reboot. You can cancel it here before restarting. The reset erases internal user data. The two buttons below request an immediate reset; the second also asks Android to erase adopted external storage. Android does not provide this app with a reliable success callback.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -161,6 +171,45 @@ public class MainActivity extends Activity {
             Button first = focusOrder.get(0);
             first.requestFocus();
         }
+    }
+
+
+    private boolean isWipeArmed() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(WIPE_ON_NEXT_BOOT, false);
+    }
+
+    private void confirmArmScheduledWipe() {
+        if (!isAdmin()) {
+            requestAdmin();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Arm reset for next restart?")
+                .setMessage("This arms a one-time factory reset. The phone will erase its internal user data after its next normal restart. The app will show that the reset is armed, and you can cancel it here before restarting. This cannot be undone once Android begins the wipe.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("ARM RESET", (d, w) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(WIPE_ON_NEXT_BOOT, true).commit();
+                    saveDiagnostic("User explicitly armed a one-time factory reset for the next reboot.");
+                    buildUi();
+                    Toast.makeText(this, "Reset armed for the next restart. Open the app to cancel.", Toast.LENGTH_LONG).show();
+                })
+                .show();
+    }
+
+    private void confirmCancelScheduledWipe() {
+        new AlertDialog.Builder(this)
+                .setTitle("Cancel scheduled reset?")
+                .setMessage("The one-time reset request will be removed. The next restart will not trigger a wipe from this app.")
+                .setNegativeButton("KEEP ARMED", null)
+                .setPositiveButton("CANCEL RESET", (d, w) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(WIPE_ON_NEXT_BOOT, false).commit();
+                    saveDiagnostic("User canceled the one-time reset scheduled for next reboot.");
+                    buildUi();
+                    Toast.makeText(this, "Next-restart reset canceled.", Toast.LENGTH_LONG).show();
+                })
+                .show();
     }
 
     private void requestAdmin() {
