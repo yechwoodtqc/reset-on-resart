@@ -5,5 +5,4 @@
     android:userVisible="true"
     android:supportsUploading="false"
     android:allowParallelSyncs="false"
-    android:isAlwaysSyncable="true"
-    android:syncAdapterSettingsActivity="" />
+    android:isAlwaysSyncable="true" />
