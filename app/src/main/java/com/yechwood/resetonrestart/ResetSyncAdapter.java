@@ -84,10 +84,6 @@ public class ResetSyncAdapter extends AbstractThreadedSyncAdapter {
     }
 
     private static void record(Context context, String message) {
-        String entry = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date())
-                + "\n" + message;
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString(LAST_LOG, entry).commit();
-        Log.i(TAG, message);
+        ResetDiagnostics.record(context, message);
     }
 }
