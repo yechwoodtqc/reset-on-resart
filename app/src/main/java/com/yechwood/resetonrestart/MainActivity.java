@@ -31,7 +31,6 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
-    private static final String ARMED_RESET = "armed_reset";
 
     private DevicePolicyManager dpm;
     private ComponentName admin;
@@ -82,7 +81,6 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         boolean active = isAdmin();
-        boolean armed = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(ARMED_RESET, false);
         boolean attempted = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getBoolean("exchange_style_request_attempted", false);
 
@@ -109,11 +107,10 @@ public class MainActivity extends Activity {
 
         TextView status = new TextView(this);
         status.setText((active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE")
-                + (armed ? "\nNEXT-BOOT RESET: ARMED" : "\nNEXT-BOOT RESET: NOT ARMED")
                 + (attempted ? "\nLAST EXCHANGE-STYLE WIPE: ATTEMPTED (SYSTEM RESULT UNVERIFIED)"
                 : "\nNO EXCHANGE-STYLE WIPE ATTEMPT RECORDED"));
         status.setTextSize(16);
-        status.setTextColor(armed ? Color.rgb(170, 75, 20) : (active ? Color.rgb(30, 110, 55) : Color.DKGRAY));
+        status.setTextColor(active ? Color.rgb(30, 110, 55) : Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, dp(4), 0, dp(14));
         status.setFocusable(false);
@@ -130,13 +127,6 @@ public class MainActivity extends Activity {
             addButton(root, revoke, focusOrder);
         }
 
-        Button arm = makeButton(armed ? "CANCEL NEXT-RESTART RESET" : "ARM RESET FOR NEXT RESTART");
-        arm.setOnClickListener(v -> {
-            if (armed) cancelArmedReset();
-            else confirmArmNextRestart();
-        });
-        addButton(root, arm, focusOrder);
-
         Button exchangeWipe = makeButton("EXCHANGE WIPE NOW (INCLUDES EXTERNAL STORAGE)");
         exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
         addButton(root, exchangeWipe, focusOrder);
@@ -146,7 +136,7 @@ public class MainActivity extends Activity {
         addButton(root, internalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("ARM RESET FOR NEXT RESTART stores a one-time request. On the next completed Android boot, the app's boot receiver makes the Exchange-style DevicePolicyManager.wipeData(WIPE_EXTERNAL_STORAGE) call. The request is cleared before calling Android so a blocked call cannot cause an endless reset loop. The immediate Exchange button makes the same call now. Both can erase external storage, including a removable SD card where supported.");
+        note.setText("EXCHANGE WIPE NOW immediately calls DevicePolicyManager.wipeData(WIPE_EXTERNAL_STORAGE), matching the Exchange remote-wipe API call. Android handles the reset request before the phone restarts. If the restriction app blocks the visible reset/restart action but leaves Android's recovery request queued, restart the phone manually. This app does not issue a second reset request after boot. External storage, including a removable SD card, may also be erased.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -169,30 +159,6 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         if (!focusOrder.isEmpty()) focusOrder.get(0).requestFocus();
-    }
-
-    private void confirmArmNextRestart() {
-        if (!isAdmin()) {
-            requestAdmin();
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Arm one-time reset?")
-                .setMessage("The next time this phone completes a normal restart, this app will request a factory reset using the Exchange-compatible WIPE_EXTERNAL_STORAGE flag. This erases user data and may erase the SD card. You must restart the phone yourself. This cannot be undone.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("ARM RESET", (d, w) -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(ARMED_RESET, true).commit();
-                    saveDiagnostic("One-time reset armed for the next completed boot.");
-                    buildUi();
-                    Toast.makeText(this, "Reset armed. Restart the phone when ready.", Toast.LENGTH_LONG).show();
-                }).show();
-    }
-
-    private void cancelArmedReset() {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(ARMED_RESET, false).commit();
-        saveDiagnostic("Pending next-boot reset cancelled by user.");
-        buildUi();
-        Toast.makeText(this, "Pending reset cancelled.", Toast.LENGTH_SHORT).show();
     }
 
     private void confirmExchangeStyleWipe() {
@@ -224,10 +190,9 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Revoke device admin?")
-                .setMessage("This removes this app's Device Administrator access. Pending reset requests will also be cancelled.")
+                .setMessage("This removes this app's Device Administrator access.")
                 .setNegativeButton("KEEP ADMIN", null)
                 .setPositiveButton("REVOKE ADMIN", (d, which) -> {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(ARMED_RESET, false).commit();
                     dpm.removeActiveAdmin(admin);
                     saveDiagnostic("User revoked this app's Device Administrator access; pending reset cleared.");
                     buildUi();
@@ -264,12 +229,11 @@ public class MainActivity extends Activity {
                 + "Device admin active: " + isAdmin() + "\n"
                 + "Wipe-data policy granted: " + (dpm != null && dpm.hasGrantedPolicy(admin,
                         android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)) + "\n"
-                + "Next-boot reset armed: " + prefs.getBoolean(ARMED_RESET, false) + "\n"
                 + "External storage removable: " + Environment.isExternalStorageRemovable() + "\n"
                 + "External storage emulated: " + Environment.isExternalStorageEmulated() + "\n"
                 + "External storage state: " + Environment.getExternalStorageState() + "\n\n"
                 + "Last recorded event:\n" + last + "\n\n"
-                + "The boot receiver clears the one-time arm before invoking wipeData(1). A returned call is not proof that LG firmware or another device policy accepted the reset.";
+                + "A returned wipeData() call is not proof that LG firmware or another device policy accepted the reset.";
         TextView text = new TextView(this);
         text.setText(report);
         text.setTextSize(15);
