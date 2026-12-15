@@ -56,8 +56,10 @@ public class ResetPolicyService extends Service {
             ResetDiagnostics.record(this, "DevicePolicyManager.wipeData(" + flags
                     + ") returned from :policy process. Android/LG reset scheduling is not independently confirmed.");
         } catch (RuntimeException e) {
+            prefs.edit().putBoolean("wipe_invocation_started", false)
+                    .putBoolean("account_security_hold", false).commit();
             ResetDiagnostics.record(this, "wipeData threw " + e.getClass().getName()
-                    + ": " + e.getMessage());
+                    + ": " + e.getMessage() + "; cleared invocation marker and released account hold.");
             Log.e(TAG, "wipeData failed", e);
         }
     }
