@@ -273,7 +273,6 @@ public class MainActivity extends Activity {
                 IResetPolicyService policy = IResetPolicyService.Stub.asInterface(binder);
                 try {
                     policy.requestWipe(flags, source);
-                    saveDiagnostic(source + ": Binder transaction completed; check policy-process diagnostics for the DPM result.");
                     Toast.makeText(MainActivity.this, "Wipe request delivered to policy process.", Toast.LENGTH_LONG).show();
                 } catch (android.os.RemoteException | RuntimeException e) {
                     String error = source + ": policy-service Binder call failed: "
