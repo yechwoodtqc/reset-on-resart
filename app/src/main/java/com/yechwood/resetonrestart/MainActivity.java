@@ -265,9 +265,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveDiagnostic(String message) {
-        String entry = DateFormat.getDateTimeInstance().format(new Date()) + "\n" + message;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_LOG, entry).apply();
-        Log.i(TAG, message);
+        ResetDiagnostics.record(this, message);
     }
 
     private void showDiagnostics() {
