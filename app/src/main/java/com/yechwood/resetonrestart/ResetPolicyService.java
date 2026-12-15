@@ -33,7 +33,7 @@ public class ResetPolicyService extends Service {
     }
 
     private void record(String message) {
-        String entry = DateFormat.getDateTimeInstance().format(new Date()) + "\\n" + message;
+        String entry = DateFormat.getDateTimeInstance().format(new Date()) + "\n" + message;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_LOG, entry).commit();
         Log.i(TAG, message);
     }
