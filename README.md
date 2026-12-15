@@ -2,18 +2,20 @@
 
 Android 6 / API 23 Device Administrator app for an explicitly requested factory reset.
 
-## Exchange-style reset sequence
+## Exchange-inspired request path
 
 1. Enable this app as a Device Administrator.
 2. Press **EXCHANGE WIPE NOW** and confirm.
-3. The app immediately calls `DevicePolicyManager.wipeData(DevicePolicyManager.WIPE_EXTERNAL_STORAGE)`, matching the Exchange remote-wipe API call.
-4. Android handles the reset request through its system reset/recovery path. If the restriction app blocks the immediate reset/restart action but the recovery request remains queued, manually restart the phone.
+3. The activity binds to the app's private ResetPolicyService through an AIDL Binder interface.
+4. The policy service runs in a separate Android process (`:policy`) inside the same APK and package. It verifies that this package's Device Admin is active, then calls `DevicePolicyManager.wipeData(WIPE_EXTERNAL_STORAGE)`.
 
-There is deliberately **no BOOT_COMPLETED reset receiver**. Sending a new wipe request after Android has finished booting is not the Exchange sequence and is too late for the behavior being reproduced.
+This keeps everything in one installable APK. It reproduces the worker-to-policy-service IPC separation used by Exchange, but it does **not** reproduce Exchange's separate Email package, UID, account, or server-side EAS Provision event. The separate process has the same app UID and does not gain additional Android privileges.
+
+There is deliberately **no BOOT_COMPLETED reset receiver**, no automatic wipe on startup, and no second reset request after boot. The wipe is only requested after the user confirms it in the app.
 
 ## Important
 
-This is a destructive factory-reset request and may erase external storage, including a removable SD card. A normal return from `wipeData()` does not prove that LG firmware accepted or queued the reset. The exact blocked-then-manual-restart behavior must be verified on the LG Exalt.
+This is a destructive factory-reset request and may erase external storage, including a removable SD card. Android 6 still enforces the active Device Admin and wipe-data policy. A normal return from `wipeData()` does not prove that LG firmware accepted or queued the reset. Whether the LG Exalt's restriction app permits the request to remain queued until a manual restart must be verified on the phone.
 
 ## Build
 
