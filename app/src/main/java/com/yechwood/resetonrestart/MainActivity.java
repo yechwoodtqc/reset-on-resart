@@ -251,9 +251,19 @@ public class MainActivity extends Activity {
     }
 
     private void cancelPendingWipe() {
-        boolean cleared = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean(ResetSyncAdapter.PENDING_WIPE, false).commit();
-        saveDiagnostic(cleared ? "User cancelled pending SyncManager wipe." :
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean pending = prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false);
+        boolean started = prefs.getBoolean("wipe_invocation_started", false);
+        if (!pending && started) {
+            Toast.makeText(this, "The request was already handed to Android. It cannot be cancelled here.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean cleared = prefs.edit()
+                .putBoolean(ResetSyncAdapter.PENDING_WIPE, false)
+                .putBoolean("account_security_hold", false)
+                .commit();
+        saveDiagnostic(cleared ? "User cancelled pending SyncManager wipe and released account hold." :
                 "Failed to persist cancellation of pending SyncManager wipe.");
         Toast.makeText(this, cleared ? "Pending wipe cancelled." : "Could not cancel pending wipe.",
                 Toast.LENGTH_LONG).show();
@@ -330,6 +340,8 @@ public class MainActivity extends Activity {
                 .putString("pending_wipe_source", source)
                 .putLong("pending_wipe_created_at", System.currentTimeMillis())
                 .putBoolean("exchange_style_request_attempted", true)
+                .putBoolean("wipe_invocation_started", false)
+                .putBoolean("account_security_hold", false)
                 .commit();
         if (!saved) {
             saveDiagnostic("FAILED to persist one-shot wipe request; SyncManager not called.");
