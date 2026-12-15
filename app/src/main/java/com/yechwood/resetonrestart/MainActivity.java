@@ -145,12 +145,12 @@ public class MainActivity extends Activity {
         exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
         addButton(root, exchangeWipe, focusOrder);
 
-        Button internalReset = makeButton("RESET INTERNAL STORAGE ONLY");
-        internalReset.setOnClickListener(v -> confirmImmediateReset());
-        addButton(root, internalReset, focusOrder);
+        Button cancelPending = makeButton("CANCEL PENDING WIPE REQUEST");
+        cancelPending.setOnClickListener(v -> cancelPendingWipe());
+        addButton(root, cancelPending, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The app creates a local Android account and registers a real SyncManager adapter. The non-destructive test verifies that Android invokes the adapter. The wipe action queues a one-shot request through SyncManager, then the adapter calls the policy service. This is not an EAS server account. The destructive action requests a factory reset; external-storage wipe may erase a removable SD card.");
+        note.setText("The app creates a local Android account and registers a real SyncManager adapter. The non-destructive test verifies that Android invokes the adapter. The wipe action queues a one-shot request through SyncManager, then the adapter calls the policy service. This is not an EAS server account. The current wipe request is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -217,10 +217,10 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Send sync-adapter wipe request?")
-                .setMessage("This queues a one-shot Android SyncManager operation. The sync adapter will invoke a real factory-reset request. This permanently erases phone data and may erase a removable SD card.")
+                .setMessage("This queues a one-shot Android SyncManager operation. The sync adapter will invoke an internal factory reset. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
                 .setNegativeButton("CANCEL", null)
-                .setPositiveButton("WIPE DEVICE + EXTERNAL STORAGE", (d, w) ->
-                        scheduleWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE, "Exchange-style sync wipe"))
+                .setPositiveButton("REQUEST INTERNAL FACTORY RESET", (d, w) ->
+                        scheduleWipe(0, "Exchange-style sync wipe (internal only)"))
                 .show();
     }
 
@@ -248,6 +248,15 @@ public class MainActivity extends Activity {
                     saveDiagnostic("User revoked Device Administrator access; pending sync wipe cleared.");
                     buildUi();
                 }).show();
+    }
+
+    private void cancelPendingWipe() {
+        boolean cleared = getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(ResetSyncAdapter.PENDING_WIPE, false).commit();
+        saveDiagnostic(cleared ? "User cancelled pending SyncManager wipe." :
+                "Failed to persist cancellation of pending SyncManager wipe.");
+        Toast.makeText(this, cleared ? "Pending wipe cancelled." : "Could not cancel pending wipe.",
+                Toast.LENGTH_LONG).show();
     }
 
     private void confirmImmediateReset() {
