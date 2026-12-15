@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
             return;
         }
         boolean external = (flags & DevicePolicyManager.WIPE_EXTERNAL_STORAGE) != 0;
-        saveDiagnostic(source + ": calling DevicePolicyManager.wipeData(" + flags + "); adminActive="
+        saveDiagnostic(source + ": preparing Binder request to in-app policy process; adminActive="
                 + isAdmin() + "; wipePolicyGranted=" + dpm.hasGrantedPolicy(admin,
                 android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)
                 + "; externalRemovable=" + Environment.isExternalStorageRemovable()
@@ -265,15 +265,40 @@ public class MainActivity extends Activity {
                 + "; externalWipe=" + external);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putBoolean("exchange_style_request_attempted", true).commit();
-        try {
-            dpm.wipeData(flags);
-            saveDiagnostic(source + ": wipeData() returned; actual reset scheduling is not confirmed.");
-            Toast.makeText(this, "Android wipe call returned.", Toast.LENGTH_LONG).show();
-        } catch (RuntimeException e) {
-            String error = source + ": wipeData threw " + e.getClass().getName() + ": " + e.getMessage();
-            saveDiagnostic(error);
-            Log.e(TAG, error, e);
-            Toast.makeText(this, "Reset call error: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+
+        Intent serviceIntent = new Intent(this, ResetPolicyService.class);
+        android.content.ServiceConnection connection = new android.content.ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, android.os.IBinder binder) {
+                IResetPolicyService policy = IResetPolicyService.Stub.asInterface(binder);
+                try {
+                    policy.requestWipe(flags, source);
+                    saveDiagnostic(source + ": Binder transaction completed; check policy-process diagnostics for the DPM result.");
+                    Toast.makeText(MainActivity.this, "Wipe request delivered to policy process.", Toast.LENGTH_LONG).show();
+                } catch (android.os.RemoteException | RuntimeException e) {
+                    String error = source + ": policy-service Binder call failed: "
+                            + e.getClass().getName() + ": " + e.getMessage();
+                    saveDiagnostic(error);
+                    Log.e(TAG, error, e);
+                    Toast.makeText(MainActivity.this, "Policy service error: "
+                            + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+                } finally {
+                    try {
+                        unbindService(this);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                saveDiagnostic(source + ": policy process disconnected before request completion.");
+            }
+        };
+        boolean bound = bindService(serviceIntent, connection, BIND_AUTO_CREATE);
+        if (!bound) {
+            saveDiagnostic(source + ": FAILED to bind to in-app policy process.");
+            Toast.makeText(this, "Could not connect to policy service.", Toast.LENGTH_LONG).show();
         }
     }
 }
