@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
@@ -82,7 +83,7 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         boolean active = isAdmin();
-        boolean wipeRequestSent = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("exchange_style_request_sent", false);
+        boolean wipeAttempted = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("exchange_style_request_attempted", false);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setFocusable(false);
@@ -107,9 +108,9 @@ public class MainActivity extends Activity {
 
         TextView status = new TextView(this);
         status.setText((active ? "DEVICE ADMIN: ACTIVE" : "DEVICE ADMIN: NOT ACTIVE")
-                + (wipeRequestSent
-                ? "\nEXCHANGE-STYLE WIPE REQUEST: SUBMITTED (SYSTEM STATUS UNCONFIRMED)"
-                : "\nEXCHANGE-STYLE WIPE REQUEST: NOT SUBMITTED"));
+                + (wipeAttempted
+                ? "\nLAST EXCHANGE-STYLE WIPE: ATTEMPTED (SYSTEM RESULT UNVERIFIED)"
+                : "\nNO EXCHANGE-STYLE WIPE ATTEMPT RECORDED"));
         status.setTextSize(16);
         status.setTextColor(active ? Color.rgb(30, 110, 55) : Color.DKGRAY);
         status.setGravity(Gravity.CENTER);
@@ -129,16 +130,16 @@ public class MainActivity extends Activity {
             addButton(root, revoke, focusOrder);
         }
 
-        Button exchangeWipe = makeButton("SEND EXCHANGE-STYLE WIPE REQUEST");
+        Button exchangeWipe = makeButton("EXCHANGE WIPE (INCLUDES EXTERNAL STORAGE)");
         exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
         addButton(root, exchangeWipe, focusOrder);
 
-        Button externalReset = makeButton("RESET + ERASE ADOPTED STORAGE");
-        externalReset.setOnClickListener(v -> confirmWipeWithExternalStorage());
-        addButton(root, externalReset, focusOrder);
+        Button internalReset = makeButton("RESET INTERNAL STORAGE ONLY");
+        internalReset.setOnClickListener(v -> confirmImmediateReset());
+        addButton(root, internalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The Exchange-style button submits Android's Device Administrator wipe request immediately. Android writes a recovery wipe command and attempts to reboot into recovery. If another system component blocks that reboot, the recovery command may remain pending and run on a later restart. This app cannot verify whether the command was written, inspect the protected recovery command, or cancel it after submission. The request erases internal user data. The storage button also asks Android to erase adopted external storage.");
+        note.setText("The Exchange button now matches the Android Exchange SecurityPolicy call: wipeData(WIPE_EXTERNAL_STORAGE). This asks Android to erase internal data and external storage. On devices with non-emulated removable storage, Android may use its ExternalStorageFormatter factory-reset path; otherwise it uses RecoverySystem. The internal-only button uses wipeData(0). Android 6 can swallow lower-level reset failures inside the system service, so this app can record the attempt and storage route but cannot prove that the reset was scheduled.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -175,9 +176,10 @@ public class MainActivity extends Activity {
         }
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Send Exchange-style wipe request?")
-                .setMessage("This sends Android's Device Administrator factory-reset request now. Android writes a recovery wipe command and attempts an immediate reboot. If the reboot is blocked by another system component, the command may remain pending and execute during a later restart. If the reboot is not blocked, the phone may erase immediately. Once submitted, this app cannot cancel or verify the protected recovery command. This permanently erases internal user data.")
+                .setMessage("This matches Exchange's remote-wipe call: wipeData(WIPE_EXTERNAL_STORAGE). It requests an immediate factory reset and also erases external storage, including a removable SD card where supported. Android may use its external-storage formatter path or RecoverySystem depending on the device. If the reset is blocked or fails inside Android's system service, this app may not receive a failure callback. This permanently erases user data.")
                 .setNegativeButton("CANCEL", null)
-                .setPositiveButton("SEND WIPE REQUEST", (d, w) -> requestWipe(0))
+                .setPositiveButton("WIPE DEVICE + EXTERNAL STORAGE", (d, w) ->
+                        requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE))
                 .create();
         dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
         dialog.show();
@@ -255,7 +257,12 @@ public class MainActivity extends Activity {
                 + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "Android API: " + Build.VERSION.SDK_INT + "\n"
                 + "Package: " + getPackageName() + "\n"
-                + "Device admin active: " + isAdmin() + "\n\n"
+                + "Device admin active: " + isAdmin() + "\n"
+                + "Wipe-data policy granted: " + (dpm != null && dpm.hasGrantedPolicy(admin,
+                        android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)) + "\n"
+                + "External storage removable: " + Environment.isExternalStorageRemovable() + "\n"
+                + "External storage emulated: " + Environment.isExternalStorageEmulated() + "\n"
+                + "External storage state: " + Environment.getExternalStorageState() + "\n\n"
                 + "Last recorded event:\n" + last + "\n\n"
                 + "Important: Android 6's public wipeData() implementation catches some system-service RemoteExceptions internally. Therefore, 'returned normally' is not proof the system accepted the request. This app cannot read privileged system logs.";
         TextView text = new TextView(this);
@@ -285,17 +292,27 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
             return;
         }
+        boolean wipeExternal = (flags & DevicePolicyManager.WIPE_EXTERNAL_STORAGE) != 0;
+        saveDiagnostic("WIPE ATTEMPT: DevicePolicyManager.wipeData(flags=" + flags
+                + "), adminActive=" + isAdmin()
+                + ", wipePolicyGranted=" + dpm.hasGrantedPolicy(admin,
+                        android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)
+                + ", externalRemovable=" + Environment.isExternalStorageRemovable()
+                + ", externalEmulated=" + Environment.isExternalStorageEmulated()
+                + ", externalState=" + Environment.getExternalStorageState()
+                + ". " + (wipeExternal
+                        ? "Exchange-compatible WIPE_EXTERNAL_STORAGE path requested."
+                        : "Internal-only RecoverySystem path requested.")
+                + " Android may swallow lower-level IOException/SecurityException; completion is not observable here.");
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("exchange_style_request_sent", true).commit();
-        saveDiagnostic("Submitting DevicePolicyManager.wipeData(flags=" + flags
-                + "). Android should write its recovery command before attempting the recovery reboot; this app cannot verify the protected command.");
+                .putBoolean("exchange_style_request_attempted", true).commit();
         try {
             dpm.wipeData(flags);
-            saveDiagnostic("wipeData() returned. Android may have accepted the recovery request even if the recovery reboot was blocked; request status remains unverified.");
-            Toast.makeText(this, "Wipe request submitted. Android's acceptance and pending status cannot be verified here.", Toast.LENGTH_LONG).show();
+            saveDiagnostic("DevicePolicyManager.wipeData() returned to the app. This is only a call-return event, not confirmation that the formatter/recovery service accepted or scheduled the wipe.");
+            Toast.makeText(this, "Android wipe call returned. Reset scheduling is not confirmed.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putBoolean("exchange_style_request_sent", false).commit();
+                    .putBoolean("exchange_style_request_attempted", false).commit();
             String error = "wipeData() threw " + e.getClass().getName() + ": " + e.getMessage();
             saveDiagnostic(error);
             Log.e(TAG, error, e);
