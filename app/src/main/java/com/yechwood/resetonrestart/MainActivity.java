@@ -3,6 +3,9 @@ package com.yechwood.resetonrestart;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
+import android.accounts.Account;
+import android.accounts.AccountManager;
+import android.content.ContentResolver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -31,6 +34,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
+    private static final String ACCOUNT_TYPE = "com.yechwood.resetonrestart.account";
+    private static final String ACCOUNT_NAME = "Reset on Restart";
+    private static final String AUTHORITY = "com.yechwood.resetonrestart.sync";
 
     private DevicePolicyManager dpm;
     private ComponentName admin;
@@ -127,7 +133,15 @@ public class MainActivity extends Activity {
             addButton(root, revoke, focusOrder);
         }
 
-        Button exchangeWipe = makeButton("EXCHANGE WIPE NOW (INCLUDES EXTERNAL STORAGE)");
+        Button setupAccount = makeButton("CREATE DEVICE SYNC ACCOUNT");
+        setupAccount.setOnClickListener(v -> setupSyncAccount());
+        addButton(root, setupAccount, focusOrder);
+
+        Button syncTest = makeButton("TEST SYNC ADAPTER (NO WIPE)");
+        syncTest.setOnClickListener(v -> requestSyncTest());
+        addButton(root, syncTest, focusOrder);
+
+        Button exchangeWipe = makeButton("EXCHANGE-STYLE WIPE THROUGH SYNC");
         exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
         addButton(root, exchangeWipe, focusOrder);
 
@@ -136,7 +150,7 @@ public class MainActivity extends Activity {
         addButton(root, internalReset, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("EXCHANGE WIPE NOW immediately calls DevicePolicyManager.wipeData(WIPE_EXTERNAL_STORAGE), matching the Exchange remote-wipe API call. Android handles the reset request before the phone restarts. If the restriction app blocks the visible reset/restart action but leaves Android's recovery request queued, restart the phone manually. This app does not issue a second reset request after boot. External storage, including a removable SD card, may also be erased.");
+        note.setText("The app creates a local Android account and registers a real SyncManager adapter. The non-destructive test verifies that Android invokes the adapter. The wipe action queues a one-shot request through SyncManager, then the adapter calls the policy service. This is not an EAS server account. The destructive action requests a factory reset; external-storage wipe may erase a removable SD card.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -161,17 +175,52 @@ public class MainActivity extends Activity {
         if (!focusOrder.isEmpty()) focusOrder.get(0).requestFocus();
     }
 
+    private void setupSyncAccount() {
+        try {
+            Account account = new Account(ACCOUNT_NAME, ACCOUNT_TYPE);
+            boolean added = AccountManager.get(this).addAccountExplicitly(account, null, null);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putBoolean("sync_account_setup_attempted", true)
+                    .putBoolean("sync_account_added", added).commit();
+            saveDiagnostic("AccountManager.addAccountExplicitly result=" + added
+                    + " (false means already exists or creation failed); accountType=" + ACCOUNT_TYPE);
+            Toast.makeText(this, added ? "Device sync account created." :
+                    "Account already exists or could not be added. Run the sync test to verify it.",
+                    Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            saveDiagnostic("Account creation failed: " + e.getClass().getName() + ": " + e.getMessage());
+            Toast.makeText(this, "Account creation failed: " + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Account syncAccount() { return new Account(ACCOUNT_NAME, ACCOUNT_TYPE); }
+
+    private void requestSyncTest() {
+        try {
+            Bundle extras = new Bundle();
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
+            ContentResolver.requestSync(syncAccount(), AUTHORITY, extras);
+            saveDiagnostic("Non-destructive SyncManager test requested.");
+            Toast.makeText(this, "Sync test queued. Check diagnostics shortly.", Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            saveDiagnostic("Sync test request failed: " + e.getClass().getName() + ": " + e.getMessage());
+            Toast.makeText(this, "Sync test failed: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void confirmExchangeStyleWipe() {
         if (!isAdmin()) {
             requestAdmin();
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Send Exchange-style wipe now?")
-                .setMessage("This requests an immediate factory reset and also asks Android to erase external storage, including a removable SD card where supported. This permanently erases user data.")
+                .setTitle("Send sync-adapter wipe request?")
+                .setMessage("This queues a one-shot Android SyncManager operation. The sync adapter will invoke a real factory-reset request. This permanently erases phone data and may erase a removable SD card.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("WIPE DEVICE + EXTERNAL STORAGE", (d, w) ->
-                        requestWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE, "Immediate Exchange-style wipe"))
+                        scheduleWipe(DevicePolicyManager.WIPE_EXTERNAL_STORAGE, "Exchange-style sync wipe"))
                 .show();
     }
 
@@ -194,7 +243,9 @@ public class MainActivity extends Activity {
                 .setNegativeButton("KEEP ADMIN", null)
                 .setPositiveButton("REVOKE ADMIN", (d, which) -> {
                     dpm.removeActiveAdmin(admin);
-                    saveDiagnostic("User revoked this app's Device Administrator access; pending reset cleared.");
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putBoolean(ResetSyncAdapter.PENDING_WIPE, false).commit();
+                    saveDiagnostic("User revoked Device Administrator access; pending sync wipe cleared.");
                     buildUi();
                 }).show();
     }
@@ -209,7 +260,7 @@ public class MainActivity extends Activity {
                 .setMessage("This permanently erases the phone's internal user data. This cannot be undone.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("RESET NOW", (d, w) ->
-                        requestWipe(0, "Immediate internal-only reset"))
+                        scheduleWipe(0, "Internal-only sync wipe"))
                 .show();
     }
 
@@ -222,6 +273,7 @@ public class MainActivity extends Activity {
     private void showDiagnostics() {
         android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String last = prefs.getString(LAST_LOG, "No event recorded yet.");
+        String history = prefs.getString("event_log", "No events recorded yet.");
         String report = "RESET REQUEST DIAGNOSTICS\n"
                 + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "Android API: " + Build.VERSION.SDK_INT + "\n"
@@ -231,9 +283,12 @@ public class MainActivity extends Activity {
                         android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)) + "\n"
                 + "External storage removable: " + Environment.isExternalStorageRemovable() + "\n"
                 + "External storage emulated: " + Environment.isExternalStorageEmulated() + "\n"
-                + "External storage state: " + Environment.getExternalStorageState() + "\n\n"
-                + "Last recorded event:\n" + last + "\n\n"
-                + "A returned wipeData() call is not proof that LG firmware or another device policy accepted the reset.";
+                + "External storage state: " + Environment.getExternalStorageState() + "\n"
+                + "Sync account setup attempted: " + prefs.getBoolean("sync_account_setup_attempted", false) + "\n"
+                + "AccountManager added account: " + prefs.getBoolean("sync_account_added", false) + "\n"
+                + "One-shot wipe pending: " + prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false) + "\n\n"
+                + "Last event:\n" + last + "\n\nEVENT HISTORY:\n" + history + "\n\n"
+                + "A returned wipeData() call is not proof that LG firmware accepted or queued the reset.";
         TextView text = new TextView(this);
         text.setText(report);
         text.setTextSize(15);
@@ -250,54 +305,45 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
-    private void requestWipe(int flags, String source) {
+    private void scheduleWipe(int flags, String source) {
         if (!isAdmin()) {
             Toast.makeText(this, "Device Administrator is not active.", Toast.LENGTH_LONG).show();
             return;
         }
-        boolean external = (flags & DevicePolicyManager.WIPE_EXTERNAL_STORAGE) != 0;
-        saveDiagnostic(source + ": preparing Binder request to in-app policy process; adminActive="
-                + isAdmin() + "; wipePolicyGranted=" + dpm.hasGrantedPolicy(admin,
-                android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA)
+        boolean policy = dpm.hasGrantedPolicy(admin, android.app.admin.DeviceAdminInfo.USES_POLICY_WIPE_DATA);
+        if (!policy) {
+            Toast.makeText(this, "Wipe-data policy is not granted.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        android.content.SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean saved = prefs.edit()
+                .putBoolean(ResetSyncAdapter.PENDING_WIPE, true)
+                .putInt("pending_wipe_flags", flags)
+                .putString("pending_wipe_source", source)
+                .putLong("pending_wipe_created_at", System.currentTimeMillis())
+                .putBoolean("exchange_style_request_attempted", true)
+                .commit();
+        if (!saved) {
+            saveDiagnostic("FAILED to persist one-shot wipe request; SyncManager not called.");
+            Toast.makeText(this, "Could not save wipe request.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        saveDiagnostic(source + ": durable one-shot armed; flags=" + flags
                 + "; externalRemovable=" + Environment.isExternalStorageRemovable()
                 + "; externalEmulated=" + Environment.isExternalStorageEmulated()
                 + "; externalState=" + Environment.getExternalStorageState()
-                + "; externalWipe=" + external);
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putBoolean("exchange_style_request_attempted", true).commit();
-
-        Intent serviceIntent = new Intent(this, ResetPolicyService.class);
-        android.content.ServiceConnection connection = new android.content.ServiceConnection() {
-            @Override
-            public void onServiceConnected(ComponentName name, android.os.IBinder binder) {
-                IResetPolicyService policy = IResetPolicyService.Stub.asInterface(binder);
-                try {
-                    policy.requestWipe(flags, source);
-                    Toast.makeText(MainActivity.this, "Wipe request delivered to policy process.", Toast.LENGTH_LONG).show();
-                } catch (android.os.RemoteException | RuntimeException e) {
-                    String error = source + ": policy-service Binder call failed: "
-                            + e.getClass().getName() + ": " + e.getMessage();
-                    saveDiagnostic(error);
-                    Log.e(TAG, error, e);
-                    Toast.makeText(MainActivity.this, "Policy service error: "
-                            + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
-                } finally {
-                    try {
-                        unbindService(this);
-                    } catch (IllegalArgumentException ignored) {
-                    }
-                }
-            }
-
-            @Override
-            public void onServiceDisconnected(ComponentName name) {
-                saveDiagnostic(source + ": policy process disconnected before request completion.");
-            }
-        };
-        boolean bound = bindService(serviceIntent, connection, BIND_AUTO_CREATE);
-        if (!bound) {
-            saveDiagnostic(source + ": FAILED to bind to in-app policy process.");
-            Toast.makeText(this, "Could not connect to policy service.", Toast.LENGTH_LONG).show();
+                + "; submitting to Android SyncManager.");
+        try {
+            Bundle extras = new Bundle();
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
+            extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
+            ContentResolver.requestSync(syncAccount(), AUTHORITY, extras);
+            Toast.makeText(this, "Wipe request queued through Android SyncManager.", Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            saveDiagnostic("ContentResolver.requestSync failed: " + e.getClass().getName()
+                    + ": " + e.getMessage() + ". Pending marker retained for diagnosis.");
+            Toast.makeText(this, "Sync request failed: " + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
         }
     }
 }
