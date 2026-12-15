@@ -32,9 +32,23 @@ public class ResetSyncAdapter extends AbstractThreadedSyncAdapter {
         Context context = getContext();
         android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         boolean pending = prefs.getBoolean(PENDING_WIPE, false);
+        boolean held = prefs.getBoolean("account_security_hold", false);
         record(context, "SyncManager invoked adapter; account=" + account.name
-                + "; authority=" + authority + "; pendingWipe=" + pending);
-        if (!pending) return;
+                + "; authority=" + authority + "; pendingWipe=" + pending
+                + "; accountSecurityHold=" + held);
+        if (!pending) {
+            if (held) record(context, "Sync skipped: Exchange-style account security hold is active.");
+            return;
+        }
+
+        // Mirror Exchange's account hold: once a remote-wipe equivalent is pending,
+        // do not allow unrelated sync work to proceed before the policy action.
+        if (!prefs.edit().putBoolean("account_security_hold", true).commit()) {
+            record(context, "Could not persist account security hold; aborting wipe dispatch.");
+            syncResult.stats.numIoExceptions++;
+            return;
+        }
+        record(context, "Account security hold set; parallel syncs are disabled in adapter metadata.");
 
         int flags = prefs.getInt("pending_wipe_flags", 0);
         String source = prefs.getString("pending_wipe_source", "SyncAdapter wipe");
