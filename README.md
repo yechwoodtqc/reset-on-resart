@@ -1,22 +1,30 @@
 # Reset on Restart
 
-Android 6 / API 23 Device Administrator app for an explicitly requested factory reset.
+Android 6 / API 23 single-APK experiment implementing a real Android AccountManager account and SyncManager sync adapter.
 
-## Exchange-inspired request path
+## Request path
 
 1. Enable this app as a Device Administrator.
-2. Press **EXCHANGE WIPE NOW** and confirm.
-3. The activity binds to the app's private ResetPolicyService through an AIDL Binder interface.
-4. The policy service runs in a separate Android process (`:policy`) inside the same APK and package. It verifies that this package's Device Admin is active, then calls `DevicePolicyManager.wipeData(WIPE_EXTERNAL_STORAGE)`.
+2. Press **CREATE DEVICE SYNC ACCOUNT** to register a local account owned by this APK.
+3. Press **TEST SYNC ADAPTER (NO WIPE)**. Android SyncManager must invoke the declared adapter; diagnostics record the invocation without wiping.
+4. Only after the non-destructive test succeeds, use **EXCHANGE-STYLE WIPE THROUGH SYNC** and confirm.
+5. The app persists a one-shot request and calls ContentResolver.requestSync() for its account and authority.
+6. Android SyncManager starts ResetSyncAdapterService in the `:sync` process. The adapter calls the private AIDL policy service in `:policy`.
+7. The policy service verifies the one-shot and active Device Admin wipe-data policy, consumes the pending marker durably, and only then calls DevicePolicyManager.wipeData().
 
-This keeps everything in one installable APK. It reproduces the worker-to-policy-service IPC separation used by Exchange, but it does **not** reproduce Exchange's separate Email package, UID, account, or server-side EAS Provision event. The separate process has the same app UID and does not gain additional Android privileges.
+There is no BOOT_COMPLETED receiver and no startup receiver that calls wipeData(). The sync adapter is registered with Android's account/sync framework; the account is local and has no Exchange server or EAS endpoint. This reproduces a real Android account + SyncManager worker + policy-service IPC route, but not Microsoft's EAS Provision protocol, server acknowledgement, or Exchange's own package identity. A same-APK sync adapter does not gain extra Device Policy privileges.
 
-There is deliberately **no BOOT_COMPLETED reset receiver**, no automatic wipe on startup, and no second reset request after boot. The wipe is only requested after the user confirms it in the app.
+## Critical limits
 
-## Important
+- A successful build or SyncManager invocation does not prove LG firmware will accept/retain a wipe request until manual restart.
+- The one-shot is cleared immediately before wipeData() to prevent SyncManager retries from issuing a second wipe after reboot.
+- `WIPE_EXTERNAL_STORAGE` may erase a removable SD card.
+- Do not test destructive actions on the only copy of important data.
 
-This is a destructive factory-reset request and may erase external storage, including a removable SD card. Android 6 still enforces the active Device Admin and wipe-data policy. A normal return from `wipeData()` does not prove that LG firmware accepted or queued the reset. Whether the LG Exalt's restriction app permits the request to remain queued until a manual restart must be verified on the phone.
+## Diagnostics
+
+The app records chronological events covering account creation, sync invocation, pending-request state, Binder delivery, Device Admin checks, and the result/exception from wipeData().
 
 ## Build
 
-GitHub Actions builds a debug APK and publishes it as a workflow artifact.
+GitHub Actions builds a debug APK and publishes it as an artifact.
