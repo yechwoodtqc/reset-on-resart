@@ -18,7 +18,7 @@ There is no BOOT_COMPLETED receiver and no startup receiver that calls wipeData(
 
 - A successful build or SyncManager invocation does not prove LG firmware will accept/retain a wipe request until manual restart.
 - The one-shot is cleared immediately before wipeData() to prevent SyncManager retries from issuing a second wipe after reboot.
-- `WIPE_EXTERNAL_STORAGE` may erase a removable SD card.
+- The current Exchange-style button uses flags `0` (internal reset only); it deliberately does not request `WIPE_EXTERNAL_STORAGE`, protecting removable SD-card contents.
 - Do not test destructive actions on the only copy of important data.
 
 ## Diagnostics
