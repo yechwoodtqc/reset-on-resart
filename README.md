@@ -1,29 +1,19 @@
 # Reset on Restart
 
-Android 6.0+ Device Administrator app for an explicitly requested factory reset.
+Android 6 / API 23 Device Administrator app for an explicitly requested factory reset.
 
-## Features
-- Enable Device Administrator permission.
-- **Reset Device Now**: confirmation dialog, then `DevicePolicyManager.wipeData()`.
-- **Restart, Then Reset**: arms a reset request and performs `wipeData()` after the phone's next normal boot completes.
+## Exchange-style reset sequence
 
-## How “Restart, Then Reset” works
+1. Enable this app as a Device Administrator.
+2. Press **EXCHANGE WIPE NOW** and confirm.
+3. The app immediately calls `DevicePolicyManager.wipeData(DevicePolicyManager.WIPE_EXTERNAL_STORAGE)`, matching the Exchange remote-wipe API call.
+4. Android handles the reset request through its system reset/recovery path. If the restriction app blocks the immediate reset/restart action but the recovery request remains queued, manually restart the phone.
 
-1. Press **RESTART, THEN RESET**.
-2. Confirm **ARM RESET**.
-3. The app saves the reset request.
-4. Restart the phone normally using its power/restart controls.
-5. After the phone finishes booting, the app receives the boot-completed event and automatically attempts the factory reset.
-
-The reset is **not immediate** when you press the button. The button arms the reset for the phone's **next restart**.
+There is deliberately **no BOOT_COMPLETED reset receiver**. Sending a new wipe request after Android has finished booting is not the Exchange sequence and is too late for the behavior being reproduced.
 
 ## Important
 
-A factory reset permanently erases the phone's user data and cannot be undone. The app does not silently restart the phone; you restart it yourself.
-
-## LG Exalt
-
-The project targets API 23 as its minimum. Actual factory-reset behavior depends on the LG firmware and whether it honors the standard Device Administrator wipe-data API.
+This is a destructive factory-reset request and may erase external storage, including a removable SD card. A normal return from `wipeData()` does not prove that LG firmware accepted or queued the reset. The exact blocked-then-manual-restart behavior must be verified on the LG Exalt.
 
 ## Build
 
