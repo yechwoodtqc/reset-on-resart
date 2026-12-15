@@ -293,7 +293,8 @@ public class MainActivity extends Activity {
                 + "External storage state: " + Environment.getExternalStorageState() + "\n"
                 + "Sync account setup attempted: " + prefs.getBoolean("sync_account_setup_attempted", false) + "\n"
                 + "AccountManager added account: " + prefs.getBoolean("sync_account_added", false) + "\n"
-                + "One-shot wipe pending: " + prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false) + "\n\n"
+                + "One-shot wipe pending: " + prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false) + "\n"
+                + "Account security hold: " + prefs.getBoolean("account_security_hold", false) + "\n\n"
                 + "Last event:\n" + last + "\n\nEVENT HISTORY:\n" + history + "\n\n"
                 + "A returned wipeData() call is not proof that LG firmware accepted or queued the reset.";
         TextView text = new TextView(this);
