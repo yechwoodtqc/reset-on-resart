@@ -19,6 +19,8 @@ public class ResetPolicyService extends Service {
     static final String ACTION_RETRY = "com.lge.resetonrestart.RETRY_RESET";
     static final String ACTION_DISPATCH = "com.lge.resetonrestart.DIRECT_RESET";
     static final long RETRY_WINDOW_MS = 5_000L;
+    // Retained for the legacy alarm helper; the active path uses the immediate loop.
+    static final long RETRY_DELAY_MS = 1_000L;
 
     private final IResetPolicyService.Stub binder = new IResetPolicyService.Stub() {
         @Override public void requestWipe(int flags, String source) throws RemoteException {
