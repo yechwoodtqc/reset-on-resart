@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
         syncTest.setOnClickListener(v -> requestSyncTest());
         addButton(root, syncTest, focusOrder);
 
-        Button exchangeWipe = makeButton("EXCHANGE-STYLE WIPE THROUGH SYNC");
+        Button exchangeWipe = makeButton("REQUEST INTERNAL FACTORY RESET (DIRECT)");
         exchangeWipe.setOnClickListener(v -> confirmExchangeStyleWipe());
         addButton(root, exchangeWipe, focusOrder);
 
@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         addButton(root, cancelPending, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The app creates a local Android account and registers a real SyncManager adapter. A reset request makes up to 5 attempts, one second apart (a 5-second retry window), and is disarmed on the next BOOT_COMPLETED event. You can cancel it before the next attempt. This is not an EAS server account. The reset is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
+        note.setText("The reset request is sent directly to the app policy service; it does not wait for Android SyncManager or require the local sync account. The sync adapter remains available only for a separate non-destructive test. A reset request makes up to 5 attempts, one second apart. It does not set WIPE_EXTERNAL_STORAGE.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -216,11 +216,11 @@ public class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Send sync-adapter wipe request?")
-                .setMessage("This queues an internal factory reset request. The app will make at most 5 attempts, one second apart (5 seconds total), and disarm after the next device restart. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
+                .setTitle("Send direct factory-reset request?")
+                .setMessage("This sends the reset request directly to Android DevicePolicyManager, without SyncManager. If the call returns, the app may retry up to 4 more times, one second apart. This does not request erasure of removable external storage. All internal phone data will be permanently erased.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("REQUEST INTERNAL FACTORY RESET", (d, w) ->
-                        scheduleWipe(0, "Exchange-style sync wipe (internal only)"))
+                        scheduleWipe(0, "Direct DevicePolicyManager wipe (internal only)"))
                 .show();
     }
 
@@ -305,7 +305,7 @@ public class MainActivity extends Activity {
                 + "AccountManager added account: " + prefs.getBoolean("sync_account_added", false) + "\n"
                 + "One-shot wipe pending: " + prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false) + "\n"
                 + "Account security hold: " + prefs.getBoolean("account_security_hold", false) + "\n"
-                + "Reset attempts used: " + prefs.getInt("reset_retry_attempts", 0) + "/3\n"
+                + "Reset attempts used: " + prefs.getInt("reset_retry_attempts", 0) + "/5\n"
                 + "Disarmed after boot: " + prefs.getBoolean("reset_disarmed_after_boot", false) + "\n\n"
                 + "Last event:\n" + last + "\n\nEVENT HISTORY:\n" + history + "\n\n"
                 + "A returned wipeData() call is not proof that LG firmware accepted or queued the reset.";
@@ -348,7 +348,7 @@ public class MainActivity extends Activity {
                 .putBoolean("account_security_hold", false)
                 .commit();
         if (!saved) {
-            saveDiagnostic("FAILED to persist one-shot wipe request; SyncManager not called.");
+            saveDiagnostic("FAILED to persist one-shot wipe request; policy service not started.");
             Toast.makeText(this, "Could not save wipe request.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -356,17 +356,17 @@ public class MainActivity extends Activity {
                 + "; externalRemovable=" + Environment.isExternalStorageRemovable()
                 + "; externalEmulated=" + Environment.isExternalStorageEmulated()
                 + "; externalState=" + Environment.getExternalStorageState()
-                + "; submitting to Android SyncManager.");
+                + "; dispatching directly to ResetPolicyService.");
         try {
-            Bundle extras = new Bundle();
-            extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
-            extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
-            ContentResolver.requestSync(syncAccount(), AUTHORITY, extras);
-            Toast.makeText(this, "Reset request queued. Up to 5 attempts, one second apart.", Toast.LENGTH_LONG).show();
+            Intent dispatch = new Intent(this, ResetPolicyService.class);
+            dispatch.setAction(ResetPolicyService.ACTION_DISPATCH);
+            startService(dispatch);
+            saveDiagnostic("Direct startService dispatch submitted to ResetPolicyService; SyncManager was bypassed.");
+            Toast.makeText(this, "Direct reset request sent to policy service.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
-            saveDiagnostic("ContentResolver.requestSync failed: " + e.getClass().getName()
+            saveDiagnostic("Direct policy-service dispatch failed: " + e.getClass().getName()
                     + ": " + e.getMessage() + ". Pending marker retained for diagnosis.");
-            Toast.makeText(this, "Sync request failed: " + e.getClass().getSimpleName(),
+            Toast.makeText(this, "Policy service dispatch failed: " + e.getClass().getSimpleName(),
                     Toast.LENGTH_LONG).show();
         }
     }
