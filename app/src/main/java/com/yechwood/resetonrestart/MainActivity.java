@@ -1,4 +1,4 @@
-package com.yechwood.resetonrestart;
+package com.lge.resetonrestart;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -34,9 +34,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "ResetOnRestart";
     private static final String PREFS = "reset_diagnostics";
     private static final String LAST_LOG = "last_log";
-    private static final String ACCOUNT_TYPE = "com.yechwood.resetonrestart.account";
+    private static final String ACCOUNT_TYPE = "com.lge.resetonrestart.account";
     private static final String ACCOUNT_NAME = "Reset on Restart";
-    private static final String AUTHORITY = "com.yechwood.resetonrestart.sync";
+    private static final String AUTHORITY = "com.lge.resetonrestart.sync";
 
     private DevicePolicyManager dpm;
     private ComponentName admin;
