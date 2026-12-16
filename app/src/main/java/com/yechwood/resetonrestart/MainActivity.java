@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         addButton(root, cancelPending, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The app creates a local Android account and registers a real SyncManager adapter. The non-destructive test verifies that Android invokes the adapter. The wipe action queues a one-shot request through SyncManager, then the adapter calls the policy service. This is not an EAS server account. The current wipe request is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
+        note.setText("The app creates a local Android account and registers a real SyncManager adapter. A reset request makes up to 3 attempts, 60 seconds apart, and is disarmed on the next BOOT_COMPLETED event. You can cancel it before the next attempt. This is not an EAS server account. The reset is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Send sync-adapter wipe request?")
-                .setMessage("This queues a one-shot Android SyncManager operation. The sync adapter will invoke an internal factory reset. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
+                .setMessage("This queues an internal factory reset request. The app will make at most 3 attempts, 60 seconds apart, and disarm after the next device restart. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("REQUEST INTERNAL FACTORY RESET", (d, w) ->
                         scheduleWipe(0, "Exchange-style sync wipe (internal only)"))
@@ -304,7 +304,9 @@ public class MainActivity extends Activity {
                 + "Sync account setup attempted: " + prefs.getBoolean("sync_account_setup_attempted", false) + "\n"
                 + "AccountManager added account: " + prefs.getBoolean("sync_account_added", false) + "\n"
                 + "One-shot wipe pending: " + prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false) + "\n"
-                + "Account security hold: " + prefs.getBoolean("account_security_hold", false) + "\n\n"
+                + "Account security hold: " + prefs.getBoolean("account_security_hold", false) + "\n"
+                + "Reset attempts used: " + prefs.getInt("reset_retry_attempts", 0) + "/3\n"
+                + "Disarmed after boot: " + prefs.getBoolean("reset_disarmed_after_boot", false) + "\n\n"
                 + "Last event:\n" + last + "\n\nEVENT HISTORY:\n" + history + "\n\n"
                 + "A returned wipeData() call is not proof that LG firmware accepted or queued the reset.";
         TextView text = new TextView(this);
@@ -360,7 +362,7 @@ public class MainActivity extends Activity {
             extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
             extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
             ContentResolver.requestSync(syncAccount(), AUTHORITY, extras);
-            Toast.makeText(this, "Wipe request queued through Android SyncManager.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Reset request queued. Up to 3 attempts, 60 seconds apart.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
             saveDiagnostic("ContentResolver.requestSync failed: " + e.getClass().getName()
                     + ": " + e.getMessage() + ". Pending marker retained for diagnosis.");
