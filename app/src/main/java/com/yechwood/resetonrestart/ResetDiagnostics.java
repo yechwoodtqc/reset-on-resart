@@ -1,4 +1,4 @@
-package com.yechwood.resetonrestart;
+package com.lge.resetonrestart;
 
 import android.content.Context;
 import android.content.SharedPreferences;
