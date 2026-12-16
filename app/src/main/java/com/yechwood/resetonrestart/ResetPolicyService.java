@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.os.RemoteException;
 import android.util.Log;
 
@@ -17,8 +18,7 @@ public class ResetPolicyService extends Service {
     private static final String PREFS = "reset_diagnostics";
     static final String ACTION_RETRY = "com.lge.resetonrestart.RETRY_RESET";
     static final String ACTION_DISPATCH = "com.lge.resetonrestart.DIRECT_RESET";
-    static final int MAX_ATTEMPTS = 5;
-    static final long RETRY_DELAY_MS = 1_000L;
+    static final long RETRY_WINDOW_MS = 5_000L;
 
     private final IResetPolicyService.Stub binder = new IResetPolicyService.Stub() {
         @Override public void requestWipe(int flags, String source) throws RemoteException {
@@ -47,12 +47,6 @@ public class ResetPolicyService extends Service {
             ResetDiagnostics.record(this, "Reset attempt skipped: request is not armed; source=" + source);
             return;
         }
-        int attempt = prefs.getInt("reset_retry_attempts", 0);
-        if (attempt >= MAX_ATTEMPTS) {
-            disarm(prefs);
-            ResetDiagnostics.record(this, "Five-attempt retry window ended after " + attempt + " attempts; request disarmed.");
-            return;
-        }
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         ComponentName admin = new ComponentName(this, ResetDeviceAdminReceiver.class);
         boolean active = dpm != null && dpm.isAdminActive(admin);
@@ -64,33 +58,30 @@ public class ResetPolicyService extends Service {
                     + "; wipePolicyGranted=" + wipePolicy + "; source=" + source);
             return;
         }
-
-        int nextAttempt = attempt + 1;
-        if (!prefs.edit().putInt("reset_retry_attempts", nextAttempt)
-                .putBoolean("wipe_invocation_started", true).commit()) {
-            ResetDiagnostics.record(this, "Reset attempt aborted: could not persist attempt counter.");
-            return;
+        final long started = SystemClock.elapsedRealtime();
+        final long deadline = started + RETRY_WINDOW_MS;
+        int attempt = prefs.getInt("reset_retry_attempts", 0);
+        ResetDiagnostics.record(this, "Starting rapid direct wipe attempts for up to 5 seconds; no intentional delay between calls; source=" + source);
+        while (SystemClock.elapsedRealtime() < deadline
+                && prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false)) {
+            attempt++;
+            if (!prefs.edit().putInt("reset_retry_attempts", attempt)
+                    .putBoolean("wipe_invocation_started", true).commit()) {
+                ResetDiagnostics.record(this, "Retry loop stopped: could not persist attempt counter.");
+                break;
+            }
+            try {
+                dpm.wipeData(flags);
+            } catch (RuntimeException e) {
+                Log.e(TAG, "wipeData failed on rapid attempt " + attempt, e);
+                ResetDiagnostics.record(this, "wipeData threw on rapid attempt " + attempt + ": "
+                        + e.getClass().getName() + ": " + e.getMessage());
+            }
         }
-        ResetDiagnostics.record(this, "One-second reset retry " + nextAttempt + "/" + MAX_ATTEMPTS
-                + " in :policy; pid=" + android.os.Process.myPid()
-                + "; adminActive=true; wipePolicyGranted=true; flags=" + flags + "; source=" + source);
-        try {
-            dpm.wipeData(flags);
-            ResetDiagnostics.record(this, "wipeData(" + flags + ") returned on attempt " + nextAttempt + ".");
-        } catch (RuntimeException e) {
-            ResetDiagnostics.record(this, "wipeData threw on attempt " + nextAttempt + ": "
-                    + e.getClass().getName() + ": " + e.getMessage());
-            Log.e(TAG, "wipeData failed", e);
-        }
-
-        if (nextAttempt < MAX_ATTEMPTS && prefs.getBoolean(ResetSyncAdapter.PENDING_WIPE, false)) {
-            scheduleRetry(this);
-        } else {
-            disarm(prefs);
-            ResetDiagnostics.record(this, "Five-attempt retry window ended; request disarmed.");
-        }
+        disarm(prefs);
+        ResetDiagnostics.record(this, "Rapid retry window ended; total wipeData invocations recorded="
+                + attempt + "; elapsedMs=" + (SystemClock.elapsedRealtime() - started) + "; request disarmed.");
     }
-
     private void disarm(SharedPreferences prefs) {
         prefs.edit().putBoolean(ResetSyncAdapter.PENDING_WIPE, false)
                 .putBoolean("account_security_hold", false).commit();
