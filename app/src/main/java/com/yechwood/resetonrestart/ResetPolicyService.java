@@ -16,8 +16,8 @@ public class ResetPolicyService extends Service {
     private static final String TAG = "ResetPolicyService";
     private static final String PREFS = "reset_diagnostics";
     static final String ACTION_RETRY = "com.yechwood.resetonrestart.RETRY_RESET";
-    static final int MAX_ATTEMPTS = 3;
-    static final long RETRY_DELAY_MS = 60_000L;
+    static final int MAX_ATTEMPTS = 5;
+    static final long RETRY_DELAY_MS = 1_000L;
 
     private final IResetPolicyService.Stub binder = new IResetPolicyService.Stub() {
         @Override public void requestWipe(int flags, String source) throws RemoteException {
@@ -30,7 +30,7 @@ public class ResetPolicyService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_RETRY.equals(intent.getAction())) {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            performWipe(prefs.getInt("pending_wipe_flags", 0), "Scheduled bounded retry");
+            performWipe(prefs.getInt("pending_wipe_flags", 0), "Scheduled 1-second retry");
         }
         return START_NOT_STICKY;
     }
@@ -44,7 +44,7 @@ public class ResetPolicyService extends Service {
         int attempt = prefs.getInt("reset_retry_attempts", 0);
         if (attempt >= MAX_ATTEMPTS) {
             disarm(prefs);
-            ResetDiagnostics.record(this, "Bounded reset retries exhausted after " + attempt + " attempts; request disarmed.");
+            ResetDiagnostics.record(this, "Five-attempt retry window ended after " + attempt + " attempts; request disarmed.");
             return;
         }
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
@@ -65,7 +65,7 @@ public class ResetPolicyService extends Service {
             ResetDiagnostics.record(this, "Reset attempt aborted: could not persist attempt counter.");
             return;
         }
-        ResetDiagnostics.record(this, "Bounded reset attempt " + nextAttempt + "/" + MAX_ATTEMPTS
+        ResetDiagnostics.record(this, "One-second reset retry " + nextAttempt + "/" + MAX_ATTEMPTS
                 + " in :policy; pid=" + android.os.Process.myPid()
                 + "; adminActive=true; wipePolicyGranted=true; flags=" + flags + "; source=" + source);
         try {
@@ -81,7 +81,7 @@ public class ResetPolicyService extends Service {
             scheduleRetry(this);
         } else {
             disarm(prefs);
-            ResetDiagnostics.record(this, "Reset retry limit reached; request disarmed.");
+            ResetDiagnostics.record(this, "Five-attempt retry window ended; request disarmed.");
         }
     }
 
@@ -98,7 +98,7 @@ public class ResetPolicyService extends Service {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarms != null) {
             alarms.setExact(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + RETRY_DELAY_MS, pending);
-            ResetDiagnostics.record(context, "Next bounded reset retry scheduled in 60 seconds.");
+            ResetDiagnostics.record(context, "Next reset retry scheduled in 1 second.");
         }
     }
 
