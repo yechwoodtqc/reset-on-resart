@@ -341,6 +341,8 @@ public class MainActivity extends Activity {
                 .putLong("pending_wipe_created_at", System.currentTimeMillis())
                 .putBoolean("exchange_style_request_attempted", true)
                 .putBoolean("wipe_invocation_started", false)
+                .putInt("reset_retry_attempts", 0)
+                .putBoolean("reset_disarmed_after_boot", false)
                 .putBoolean("account_security_hold", false)
                 .commit();
         if (!saved) {
