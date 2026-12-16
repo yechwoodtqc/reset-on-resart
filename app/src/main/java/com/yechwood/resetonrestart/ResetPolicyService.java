@@ -16,6 +16,7 @@ public class ResetPolicyService extends Service {
     private static final String TAG = "ResetPolicyService";
     private static final String PREFS = "reset_diagnostics";
     static final String ACTION_RETRY = "com.lge.resetonrestart.RETRY_RESET";
+    static final String ACTION_DISPATCH = "com.lge.resetonrestart.DIRECT_RESET";
     static final int MAX_ATTEMPTS = 5;
     static final long RETRY_DELAY_MS = 1_000L;
 
@@ -28,7 +29,12 @@ public class ResetPolicyService extends Service {
     @Override public IBinder onBind(Intent intent) { return binder; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_RETRY.equals(intent.getAction())) {
+        if (intent != null && ACTION_DISPATCH.equals(intent.getAction())) {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            ResetDiagnostics.record(this, "Direct reset dispatch received by policy service; SyncManager bypassed.");
+            performWipe(prefs.getInt("pending_wipe_flags", 0),
+                    prefs.getString("pending_wipe_source", "Direct policy-service dispatch"));
+        } else if (intent != null && ACTION_RETRY.equals(intent.getAction())) {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             performWipe(prefs.getInt("pending_wipe_flags", 0), "Scheduled 1-second retry");
         }
