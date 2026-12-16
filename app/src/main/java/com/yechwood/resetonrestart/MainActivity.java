@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         addButton(root, cancelPending, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The reset request is sent directly to the app policy service; it does not wait for Android SyncManager or require the local sync account. The sync adapter remains available only for a separate non-destructive test. A reset request makes up to 5 attempts, one second apart. It does not set WIPE_EXTERNAL_STORAGE.");
+        note.setText("The reset request is sent directly to the app policy service; it does not wait for Android SyncManager or require the local sync account. The sync adapter remains available only for a separate non-destructive test. After confirmation, the policy service repeats direct wipeData() calls continuously for up to 5 seconds, with no intentional delay between calls. It does not set WIPE_EXTERNAL_STORAGE.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Send direct factory-reset request?")
-                .setMessage("This sends the reset request directly to Android DevicePolicyManager, without SyncManager. If the call returns, the app may retry up to 4 more times, one second apart. This does not request erasure of removable external storage. All internal phone data will be permanently erased.")
+                .setMessage("This sends the reset request directly to Android DevicePolicyManager, without SyncManager. If the call returns, the service immediately calls wipeData() again for up to 5 seconds, with no intentional delay between calls. This does not request erasure of removable external storage. All internal phone data will be permanently erased.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("REQUEST INTERNAL FACTORY RESET", (d, w) ->
                         scheduleWipe(0, "Direct DevicePolicyManager wipe (internal only)"))
