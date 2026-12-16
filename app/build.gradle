@@ -2,11 +2,11 @@ plugins { id 'com.android.application' }
 
 android {
     buildFeatures { aidl true }
-    namespace 'com.yechwood.resetonrestart'
+    namespace 'com.lge.resetonrestart'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.yechwood.resetonrestart'
+        applicationId 'com.lge.resetonrestart'
         minSdk 23
         targetSdk 28
         versionCode 2
