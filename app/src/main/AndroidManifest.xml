@@ -20,7 +20,7 @@
         </service>
         <provider
             android:name=".ResetSyncProvider"
-            android:authorities="com.yechwood.resetonrestart.sync"
+            android:authorities="com.lge.resetonrestart.sync"
             android:syncable="true"
             android:exported="true" />
         <service
