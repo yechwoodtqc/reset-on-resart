@@ -1,4 +1,4 @@
-package com.yechwood.resetonrestart;
+package com.lge.resetonrestart;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -15,7 +15,7 @@ import android.util.Log;
 public class ResetPolicyService extends Service {
     private static final String TAG = "ResetPolicyService";
     private static final String PREFS = "reset_diagnostics";
-    static final String ACTION_RETRY = "com.yechwood.resetonrestart.RETRY_RESET";
+    static final String ACTION_RETRY = "com.lge.resetonrestart.RETRY_RESET";
     static final int MAX_ATTEMPTS = 5;
     static final long RETRY_DELAY_MS = 1_000L;
 
