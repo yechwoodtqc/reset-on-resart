@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         addButton(root, cancelPending, focusOrder);
 
         TextView note = new TextView(this);
-        note.setText("The app creates a local Android account and registers a real SyncManager adapter. A reset request makes up to 3 attempts, 60 seconds apart, and is disarmed on the next BOOT_COMPLETED event. You can cancel it before the next attempt. This is not an EAS server account. The reset is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
+        note.setText("The app creates a local Android account and registers a real SyncManager adapter. A reset request makes up to 5 attempts, one second apart (a 5-second retry window), and is disarmed on the next BOOT_COMPLETED event. You can cancel it before the next attempt. This is not an EAS server account. The reset is internal-storage-only and does not set WIPE_EXTERNAL_STORAGE.");
         note.setTextSize(14);
         note.setTextColor(Color.DKGRAY);
         note.setPadding(dp(2), dp(4), dp(2), dp(14));
@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Send sync-adapter wipe request?")
-                .setMessage("This queues an internal factory reset request. The app will make at most 3 attempts, 60 seconds apart, and disarm after the next device restart. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
+                .setMessage("This queues an internal factory reset request. The app will make at most 5 attempts, one second apart (5 seconds total), and disarm after the next device restart. It does not request erasure of removable external storage. All internal phone data will be permanently erased.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("REQUEST INTERNAL FACTORY RESET", (d, w) ->
                         scheduleWipe(0, "Exchange-style sync wipe (internal only)"))
@@ -362,7 +362,7 @@ public class MainActivity extends Activity {
             extras.putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true);
             extras.putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true);
             ContentResolver.requestSync(syncAccount(), AUTHORITY, extras);
-            Toast.makeText(this, "Reset request queued. Up to 3 attempts, 60 seconds apart.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Reset request queued. Up to 5 attempts, one second apart.", Toast.LENGTH_LONG).show();
         } catch (RuntimeException e) {
             saveDiagnostic("ContentResolver.requestSync failed: " + e.getClass().getName()
                     + ": " + e.getMessage() + ". Pending marker retained for diagnosis.");
